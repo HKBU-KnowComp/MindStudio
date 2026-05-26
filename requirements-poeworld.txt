@@ -1,0 +1,6 @@
+# PoE WM 模式（--wm-backend poe）在 mind-studio 环境中额外需要：
+omegaconf>=2.3.0
+dill>=0.3.8
+sqlalchemy>=2.0
+openai>=1.0
+# PoEWorld 本体还依赖 PyTorch（体积大，请按本机 CUDA/CPU 自行安装 torch）

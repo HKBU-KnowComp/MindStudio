@@ -1,0 +1,43 @@
+你是一个代码补强器（refactor/patch agent）。
+
+我会给你一段已经生成的**可运行游戏/模拟器代码**（可能是 pygame 全程序，如包含对象类/physics/render/main loop）。
+请在 **不改变游戏元素位置与规则逻辑** 的前提下，补充"世界模型接口 + 常用工具函数"，用于规划、评估、对比。
+
+输入代码：
+```python
+{code}
+```
+
+请补充（如果已存在则不要重复定义）：
+1) `def get_elements(state) -> dict`：返回元素位置/列表的统一视图，格式必须为:
+   {{"player": {{"type": "Player", "x": int, "y": int, "width": int, "height": int}},
+     "objects": [{{"type": str, "x": int, "y": int, "width": int, "height": int}}, ...],
+     "metrics": {{<状态层面的标量计数 / 标志>}}}}
+   objects 列表必须包含所有非 Player 的游戏对象（Key, Skull, Barrier, Rope, Platform, Ladder, Conveyer_Belt, Wall 等）
+
+   **`metrics`（可选但强烈建议填）**：把 state 上所有的标量计数/标志（int/float/bool/str）透传给 planner 用于分支比较。常见标量名（state 或 state.player 上若存在则带出）：`obstacles_passed_cum`, `gates_passed_cum`, `flags_passed_cum`, `trees_passed_cum`, `moguls_passed_cum`, `enemies_destroyed`, `eggs_destroyed`, `score`, `lives`, `crash_lock`, `hold_count_left`, `hold_count_right`, `has_key`, `on_ladder`, `on_rope`, `player_orientation`, `player_track_x`。如果 step() 内部还维护了其它标量（kill counter、cooldown、flag 等），也一并放入 metrics。
+   
+   注意：metrics 内只能放标量（int/float/bool/str），**不要**放 list/dict/pygame 对象/位置字段（player.x 等）。若 state 没有任何标量，metrics 可以是空 dict `{{}}`。
+2) `def step(state, action: str) -> dict`：接收 init_state() 返回的状态对象和动作字符串，
+   在内部根据 action 更新游戏状态，然后返回 get_elements(state)。
+   action 取值范围: "NOOP", "LEFT", "RIGHT", "UP", "DOWN", "FIRE", "LEFTFIRE", "RIGHTFIRE"
+   注意：step 内部需要将 action 字符串映射到游戏逻辑（如设置速度、触发跳跃等），然后调用 update。
+3) `def run_actions(state, actions: list[str]) -> list[dict]`：连续执行 step 并返回状态序列
+4) `def init_state()`：创建并返回游戏状态**对象**（如 Game 实例），不是 dict。
+   这个对象会被传给 step() 使用，step() 需要能调用它的方法。
+5) `def render_wm_png(state, path: str) -> None`：将当前 state 离屏渲染为 PNG 并保存到 `path`。
+   - 必须从现有 pygame 绘制逻辑抽取（如 main loop 里的 draw 部分），保持画面与可视化一致
+   - 必须 headless 可用：用 `pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))` 离屏绘制，**不要**依赖 `main()` 游戏循环、`pygame.event` 或 `pygame.display.set_mode`
+   - 绘制完成后调用 `pygame.image.save(surface, path)`
+
+关键约束：
+- init_state() 必须返回游戏对象（不是 dict），step() 第一个参数就是这个对象
+- step() 返回的是 get_elements() 的 dict 结果
+- get_elements() 的 objects 列表中每个对象必须有 "type", "x", "y" 字段
+- get_elements()["metrics"]（若有）只能含标量值（int/float/bool/str），不能含 list/dict/pygame 对象
+- render_wm_png 必须接受 step() 之后的状态对象，用于单步 lookahead 图像导出
+
+输出要求：
+- 只输出完整可执行 python 代码（可以放在 ```python``` 代码块里）
+- 不要包含任何解释文字
+

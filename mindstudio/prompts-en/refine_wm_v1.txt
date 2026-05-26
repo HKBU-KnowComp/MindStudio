@@ -1,0 +1,37 @@
+You are an expert at debugging and fixing game world-model code.
+
+I have generated Python for a game world model; runtime checks show prediction errors.
+Use the "error diagnosis report" to fix bugs so the next state matches the real game more accurately.
+
+【Current code】
+```python
+{code}
+```
+
+【Error diagnosis report】
+{diagnosis}
+
+【Reference: correct trajectory (excerpt)】
+{reference_transitions}
+
+【K-frame lookahead mismatch (REAL ALE 8-way hypothetical vs current WM; same §3 horizon)】
+{lookahead_divergence}
+
+**Game-specific WM rules you MUST preserve while fixing (from prompt_settings → wm_synthesis_guidance)**:
+{game_wm_synthesis_guidance}
+
+**Fixing principles:**
+1) Read each error type and concrete instance in the diagnosis carefully
+2) Fix each issue directly; do not large-scale refactor
+3) Pay special attention to:
+{game_refine_special_attention}
+4) Keep interfaces such as `init_state()`, `step()`, `get_elements()`
+5) `init_state()` must return the game state **object** (not dict); `step()` takes that object and returns `get_elements()`'s dict
+6) All coordinates are integers (pixel-level); round results (`int()` or `round()`)
+7) On platforms horizontal motion per step is often fixed; jumps/falls use gravity (changing `dy` per frame is normal parabolic physics)
+8) Deltas in the reference (e.g. dPlayer=(dx,dy)) are per-frame displacements—calibrate parameters to them
+9) `get_elements()`'s `objects` list must include every game object ({game_refine_object_types}); each object must have `type`, `x`, `y`. If `get_elements()` currently returns a `metrics` dict of state-level scalars (e.g. `obstacles_passed_cum`, `crash_lock`, `hold_count_left`, `enemies_destroyed`, `score`, `lives`, `has_key`, …), **keep it and keep populating it** — the planner reads these as per-branch progress signals. If `metrics` is missing and the state object carries scalar counters, add a `metrics` field that surfaces them.
+10) If the lookahead block lists per-candidate REAL vs WM xy and L2 gaps at timestep `t`, prioritize fixes so WM endpoints after the same K micro-steps match REAL; PNG paths may be cited in that block.
+11) **Do NOT introduce independent simulation of non-Player objects** if `wm_synthesis_guidance` above requires them to be state-injected — re-read the rules and revert any new spawn/scroll/AI logic.
+
+Output: full Python only inside a ```python``` fence, no explanation

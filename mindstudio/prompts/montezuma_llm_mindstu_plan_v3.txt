@@ -1,0 +1,10 @@
+这是montezuma revenge游戏, 观察游戏界面, 最终目标为获得key, 观察元素位置, 
+推测路径为:
+1)通过梯子下到平台上 胜利条件: player.y + player.h = platform.y
+2)平台上有传送带,向右走到平台/传送带尽头 胜利条件:belt.x+ belt.w - ?< player.x< belt.x+ belt.w 
+3)在尽头执行RIGHTFIRE向右跳动作, 跳到绳子上 胜利条件: rope.x - player.x  < ?
+4)在绳子上向右跳到右方平台 胜利条件: player.x >= platform?.x 
+5)从右方平台爬梯子到底部平台 胜利条件: player.y = platform?.y - player.h
+6)在底部平台上向左走, 迎面距离怪物很近时执行LEFTFIRE左跳动作 胜利条件: player.x + player.w < skull.x
+7)从左边梯子上爬到左边平台
+8)向上跳FIRE拿到钥匙通关

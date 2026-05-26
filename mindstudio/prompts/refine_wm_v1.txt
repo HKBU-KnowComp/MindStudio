@@ -1,0 +1,37 @@
+你是一个游戏世界模型的调试与修复专家。
+
+我有一段已生成的游戏世界模型 Python 代码，但在实际运行时发现了预测错误。
+请根据"错误诊断报告"修复代码中的 bug，使其能更准确地预测游戏的下一状态。
+
+【当前代码】
+```python
+{code}
+```
+
+【错误诊断报告】
+{diagnosis}
+
+【参考：正确的轨迹数据（部分）】
+{reference_transitions}
+
+【K 帧前瞻分歧（REAL ALE 假想八分叉 vs 当前 WM；与 planner §3 同 horizon）】
+{lookahead_divergence}
+
+**修复原则：**
+1) 仔细阅读诊断报告中的每个错误类型和具体实例
+2) 针对每种错误进行定向修复，不要大幅重构代码结构
+3) 重点关注以下常见问题：
+   - 平台碰撞检测条件
+   - 绳子（Rope）碰撞未处理或处理为普通平台
+   - 传送带位移方向或速度不对
+   - 敌人碰撞未导致玩家死亡/重置
+   - 重力加速度或跳跃初速度参数不合理
+4) 修复后的代码必须保留 init_state()、step()、get_elements() 等接口
+5) init_state() 必须返回游戏状态**对象**（不是 dict），step() 接收该对象并返回 get_elements() 的 dict
+6) 所有坐标值为整数（像素级），运算结果需取整（int() 或 round()）
+7) 平台行走时水平位移是固定值，但跳跃/下落涉及重力加速度（dy 逐帧变化，这是正常的抛物线物理）
+8) 参考轨迹中的 delta 值（如 dPlayer=(dx,dy)）是每帧的精确位移量，请用这些数值校准你的代码参数（如水平速度、重力加速度、跳跃初速度）
+9) get_elements() 返回的 objects 列表必须包含所有游戏对象（含 Skull、Key），每个对象必须有 type/x/y 字段。若现有 get_elements() 返回了 `metrics` 子 dict（如 obstacles_passed_cum、crash_lock、hold_count_left、enemies_destroyed、score、lives、has_key 等标量），**请保留并继续填充**——planner 把它当作每条分支的进展信号读取；若没有 metrics 但 state 上有标量计数，请新增 metrics 字段并把这些标量带出来。
+10) 若「前瞻分歧」列出了某时刻 t 与各候选动作下 REAL_xy 与 WM_xy 的 L2 差距，请优先让 WM 在相同 K 帧微序列末的 player 位置向 REAL 侧靠拢；可对照落盘 PNG（路径已写在分歧块中）
+
+输出：只输出完整 Python 代码（放在 ```python``` 代码块中），不要包含任何解释

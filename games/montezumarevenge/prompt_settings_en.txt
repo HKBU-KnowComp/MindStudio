@@ -1,0 +1,81 @@
+[game_setting]
+Use up/down/left/right and FIRE-like actions to move and jump; on ropes/ladders you can climb up/down; touching a skull kills and restarts; the goal is to get the key.
+
+[objects_context]
+`static_seed` holds initial scene object coordinates (Player, Key, Skull, Platform, Ladder, Rope, Conveyer_Belt, Barrier, Wall, etc.)
+
+[small_steady_motion_hint]
+**Small steady motion**: On a conveyor (Conveyer_Belt), NOOP with fixed small horizontal dx (e.g. dx=-2) is passive conveyor motion—must become a rule. On a rope (Rope), DOWN/UP with fixed vertical dy (e.g. 3–4 px) is rope climbing—must become a rule.
+
+[rule_categories]
+Induce rules in these categories (when supported by data):
+A) Player movement (LEFT/RIGHT/UP/DOWN deltas; differences by surface)
+B) Jump and gravity (FIRE, fall acceleration, landing tests)
+C) Platforms and standing (`standing_on` triggers)
+D) Ladder interaction (when climb works; speed)
+E) Rope interaction (grab conditions; climb style; speed)
+F) Conveyor effects (passive drift direction/speed while standing; left/right conveyors may differ)
+G) Obstacles (Barrier/Wall blocking)
+H) Enemy behavior (Skull movement pattern; direction reversal)
+I) Enemy collision (what happens when player touches Skull)
+J) Key pickup (conditions and effect)
+K) Death conditions and post-death state (Skull touch vs fall vs other)
+L) Win conditions and post-win state
+
+[rule_examples]
+[
+  "Rule 1: Jumping on a rope makes the player leave the rope",
+  "Rule 2: Standing on the left conveyor with NOOP drifts left at about x px/frame",
+  "Rule 3: Pressing the fire/jump key jumps; apex height is about X pixels",
+  "Rule 4: The player can leave a platform via a ladder",
+  "Rule 5: Touching a skull kills the player and restarts the game",
+  "Rule 6: Walking against a conveyor can cancel drift; jumping can leave the conveyor",
+  "Rule 7: If a ladder is under the platform, the player can descend stepwise, idle on the ladder, or jump from the ladder",
+  "Rule 8: On a rope, DOWN climbs down and UP climbs up at about X px/frame",
+  "Rule 9: The skull patrols between two ladders at x px/frame",
+  "Rule 10: LEFTFIRE from a platform jumps roughly X pixels horizontally",
+  "Rule 11: On a rope, action XX detaches from the rope"
+]
+
+[static_attention]
+Pay special attention to:
+1) Player initial state and structure (e.g. starting on a ladder)
+2) Skull initial position, platform context, whether it moves on its own
+3) Key position relative to structure (e.g. platform above a left ladder)
+4) Whether ropes exist
+5) Whether conveyors exist
+6) Using experience and visual cues, hypothesize where the goal might be after getting the key (if unknown, say so explicitly as unknown)
+
+[static_schema_elements]
+    "Player_init": {"x": 0, "y": 0, "w": 0, "h": 0, "rgb": [0,0,0], "context": "..."},
+    "Skull_init":  {"x": 0, "y": 0, "w": 0, "h": 0, "rgb": [0,0,0], "context": "...", "self_moving": true},
+    "Key_init":    {"x": 0, "y": 0, "w": 0, "h": 0, "rgb": [0,0,0], "context": "..."},
+    "Rope_list": [{"x": 0, "y": 0, "w": 0, "h": 0, "rgb": [0,0,0]}],
+    "Ladder_list": [{"x": 0, "y": 0, "w": 0, "h": 0, "rgb": [0,0,0]}],
+    "Conveyer_Belt_list": [{"x": 0, "y": 0, "w": 0, "h": 0, "rgb": [0,0,0]}],
+    "Platform_list": [{"x": 0, "y": 0, "w": 0, "h": 0, "rgb": [0,0,0]}],
+    "Wall_list": [{"x": 0, "y": 0, "w": 0, "h": 0, "rgb": [0,0,0]}]
+
+[patch_objects]
+Key, Skull, Barrier, Rope, Platform, Ladder, Conveyer_Belt, Wall, etc.
+
+[patch_actions]
+"NOOP", "LEFT", "RIGHT", "UP", "DOWN", "FIRE", "LEFTFIRE", "RIGHTFIRE"
+
+[refine_special_attention]
+   - Platform collision conditions
+   - Rope collision missing or treated as a normal platform
+   - Wrong conveyor direction or speed
+   - Enemy (Skull) collision not killing/resetting the player
+   - Bad gravity or jump initial velocity
+
+[refine_object_types]
+Skull, Key, Platform, Rope, Ladder, Conveyer_Belt, Barrier, Wall
+
+[game_success_config]
+metric_name: subgoals_completed
+metric_description: Number of distinct geometric subgoals verified as completed within the episode (higher is better; max varies by level but typically 8–12)
+win_condition: key_vanished (Key object disappears from state) and player reaches the exit door
+metric_source: geom_subgoal_completed_max_verified_index (already in summary JSON)
+max_steps: 500
+step_budget_rationale: Montezuma requires careful navigation across ladders, ropes, and conveyors; 500 steps is a reasonable budget to complete 1-2 rooms

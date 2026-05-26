@@ -1,0 +1,14 @@
+# Mind-Studio paper reproduction (minimal deps)
+pygame
+opencv-python
+numpy
+scipy
+openai
+requests
+tqdm
+Pillow
+scikit-image
+termcolor
+dill
+ale-py
+"gymnasium[atari,accept-rom-license]"

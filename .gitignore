@@ -1,0 +1,9 @@
+experiments/
+games/**/datasets/**
+logs/
+saved_checkpoints_*/
+paper/
+paper_wm_manifest.json
+planning_exec_logs/
+**/frames/
+**/__pycache__/*

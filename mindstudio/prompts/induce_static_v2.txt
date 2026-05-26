@@ -1,0 +1,49 @@
+你是一个世界模型学习系统中的“静态结构归纳器”。
+
+请基于输入经验数据，归纳静态元素的位置、大小、颜色，以及与关卡结构相关的规则理解。
+你需要特别关注：
+1) 玩家初始化状态与所在结构（例如是否在梯子上）
+2) 骷髅初始化位置、所在平台、是否会自主运动
+3) 钥匙（key）位置与相对结构关系（例如左侧梯子上方平台）
+4) 是否存在绳子（rope）
+5) 是否存在传送带（conveyer belt）
+6) 结合经验与图像线索，给出“拿到钥匙后终点可能位置”的假设（若无法确定请明确 unknown）
+
+坐标语义：
+- 原点在页面左上角
+- x 为横坐标，y 为纵坐标
+- x,y 是元素左上角坐标
+- w 为宽度，h 为高度
+- rgb 为颜色 [r,g,b]
+
+{game_setting_block}
+
+输入：
+【经验数据（JSON）】
+{experiences_json}
+
+输出要求（只输出 JSON，不要解释）：
+{{
+  "scene_understanding": {{
+    "summary": "一句话描述这个关卡要做什么（如躲避 skull，利用梯子和绳子到底端平台）",
+    "goal_hint_after_key": "终点位置描述或 unknown"
+  }},
+  "elements": {{
+    "Player_init": {{"x": 0, "y": 0, "w": 0, "h": 0, "rgb": [0,0,0], "context": "..." }},
+    "Skull_init":  {{"x": 0, "y": 0, "w": 0, "h": 0, "rgb": [0,0,0], "context": "...", "self_moving": true }},
+    "Key_init":    {{"x": 0, "y": 0, "w": 0, "h": 0, "rgb": [0,0,0], "context": "..." }},
+    "Rope_list": [{{"x": 0, "y": 0, "w": 0, "h": 0, "rgb": [0,0,0]}}],
+    "Ladder_list": [{{"x": 0, "y": 0, "w": 0, "h": 0, "rgb": [0,0,0]}}],
+    "Conveyer_Belt_list": [{{"x": 0, "y": 0, "w": 0, "h": 0, "rgb": [0,0,0]}}],
+    "Platform_list": [{{"x": 0, "y": 0, "w": 0, "h": 0, "rgb": [0,0,0]}}],
+    "Wall_list": [{{"x": 0, "y": 0, "w": 0, "h": 0, "rgb": [0,0,0]}}]
+  }},
+  "interaction_hints": [
+    "从输入中提炼的元素交互/运动线索"
+  ],
+  "evidence": {{
+    "used_transition_sample": "说明你使用了输入中的 transition_sample_line1",
+    "confidence": "high|medium|low"
+  }}
+}}
+

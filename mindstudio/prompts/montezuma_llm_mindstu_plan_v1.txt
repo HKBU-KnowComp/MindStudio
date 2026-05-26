@@ -1,0 +1,155 @@
+这是 Montezuma's Revenge 游戏。最终目标是获得 key。
+
+你正在为真实环境逐个 subgoal 生成可执行 Python 控制代码。当前需要生成 subgoal_{subgoal_index}.py。
+如果已经完成上一个 subgoal，新的 subgoal_{subgoal_index}.py 应该在之前代码/经验基础上继续向后推进；如果上一次尝试失败，则修正当前 subgoal 代码。
+
+推荐路径：
+1) 通过梯子下到平台上。更稳的胜利条件：持续执行 DOWN，直到真实 history 中连续多次 DOWN 后 player.y 不再变大，说明已经不能继续向下爬/下降。不要只用 player.y + player.h 判断，否则脚刚碰到高度但身体还在梯子上会误判完成。
+2) 平台上有传送带，向右走到平台/传送带尽头。胜利条件示例：player.x 接近 belt.x + belt.w。
+3) 在尽头执行 RIGHTFIRE 向右跳动作，跳到绳子上。胜利条件示例：player.x 接近 rope.x，或图像/对象状态显示已经抓住绳子。
+4) 在绳子上先用 DOWN（必要时极少 UP 纠偏）沿绳调整高度，再用 RIGHTFIRE 跳到右方平台。重要：屏幕坐标里 y 越大越靠下；沿绳「下降、降低悬挂高度」= DOWN。抓住绳子后应优先 DOWN 到安全高度, down后的高度满足player.y  platform.y - player.height, 再 RIGHTFIRE。胜利条件示例：player.x 已到右方平台且 player.y + player.h 接近 platform.y（按真实对象校验）。
+5) 从右方平台先向右走到右侧梯子口，再沿梯子到底部平台。重要：刚到右方平台时不要立刻 DOWN；必须先 RIGHT 到梯子口，否则会从平台边缘摔死。胜利条件示例：player.y 接近底部平台高度。
+6) 在底部平台上向左走，迎面距离 skull 很近时执行 LEFTFIRE 左跳动作。胜利条件示例：player.x + player.w < skull.x。
+7) 从左边梯子上爬到左边平台。
+8) 向上跳 FIRE 拿到钥匙通关。
+
+动作含义：
+{action_semantics}
+
+真实环境接口：
+- 脚本会真实创建并 reset MontezumaRevengeEnv。
+- 每次执行动作使用 env.step(action_string)，action_string 必须精确来自 allowed_actions。
+- 每步后你收到的 state 与下方「当前 state」一致：由 runner 在 env.get_state() 基础上附加 `compact` 等字段。`objects` 来自 OCAtari 逐帧视觉解析，中途帧可能缺个别物体或坐标抖动；请结合 history 与**开局 env.get_state() 快照**设计兜底（例如从开局 objects 里记住 Rope/Platform 的 type 与典型 x,y），**禁止**仅因某一帧 find 不到 rope 就长期只返回 NOOP。
+- 你生成的 subgoal 文件不会直接持有 env；只根据 state/history 返回接下来要执行的动作，并判断 subgoal 是否完成。
+- 具体策略、完成条件、危险动作规避、卡住后的修正都必须写在你输出的 subgoal_N.py 里；runner 默认不会替你覆盖动作或修正 is_done。
+
+开局 reset 后立刻一次 **env.get_state()**（本局 seed/level；仅含 game 与 objects，不含 compact；用于对齐元素 type 名称与初始几何）：
+```json
+{initial_state}
+```
+
+你必须输出一个完整 Python 文件，且必须定义：
+- SUBGOAL_NAME: str
+- def is_done(state: dict, history: list[dict]) -> bool
+- def plan(state: dict, history: list[dict], allowed_actions: list[str]) -> list[str]
+
+state 格式：
+```json
+{current_state}
+```
+
+allowed_actions：
+```json
+{allowed_actions}
+```
+
+已经发生的真实执行历史：
+```json
+{full_history}
+```
+
+之前 subgoal 代码摘要：
+```python
+{previous_code_raw}
+```
+
+上次失败/反馈（仅当当前 subgoal 上一轮真实执行或代码加载失败时非空；请据此修正本轮代码）：
+```json
+{last_failure}
+```
+
+本 subgoal **最近至多 3 次失败**的 Python 与对应真实轨迹（与 `mindstu_plan_result.json` 里 `history` 同源：`START` 为第一步前 `player_xy`，之后为 `action` 与执行后 `player_xy`）：
+{recent_failures_raw}
+
+参考例子：
+
+例子 A：常用对象读取 helper。你可以复制这种写法到输出代码里，然后根据当前 subgoal 调整阈值。
+```python
+SUBGOAL_NAME = "通过梯子下到平台上"
+
+
+def _objects(state):
+    return state.get("objects") or []
+
+
+def _find_one(state, name):
+    name = name.lower()
+    for obj in _objects(state):
+        typ = str(obj.get("type") or obj.get("category") or "").lower()
+        if name in typ:
+            return obj
+    return None
+
+
+def _player(state):
+    return _find_one(state, "player")
+
+
+def _xywh(obj):
+    return (
+        int(obj.get("x", 0)),
+        int(obj.get("y", 0)),
+        int(obj.get("w", 0)),
+        int(obj.get("h", 0)),
+    )
+```
+
+例子 B：subgoal_1，下梯子到平台。注意 is_done 用真实 history 判断：一直 DOWN，直到连续几次 DOWN 后 player.y 不再变大。不要用 y + h >= 116 作为完成条件；那会在脚刚到平台高度、玩家仍在梯子上时提前完成。
+```python
+SUBGOAL_NAME = "通过中央梯子下到下层平台"
+
+
+def _player(state):
+    for obj in state.get("objects") or []:
+        if "player" in str(obj.get("type") or "").lower():
+            return obj
+    return None
+
+
+def is_done(state, history):
+    # Atari 屏幕坐标中 y 越大表示越靠下。
+    # 完成条件：最近连续 2 次 DOWN 之后 player.y 没有继续变大，说明已经无法继续下降。
+    stable_down = 0
+    for row in reversed(history[-12:]):
+        if row.get("action") != "DOWN":
+            if stable_down:
+                break
+            continue
+        before = (row.get("state_before_compact") or {}).get("player_xy") or []
+        after = (row.get("state_after_compact") or {}).get("player_xy") or []
+        if len(before) < 2 or len(after) < 2:
+            break
+        before_y = int(before[1])
+        after_y = int(after[1])
+        if after_y <= before_y:
+            stable_down += 1
+            if stable_down >= 2:
+                return True
+        else:
+            break
+    return False
+
+
+def plan(state, history, allowed_actions):
+    if is_done(state, history):
+        return []
+    if "DOWN" in allowed_actions:
+        return ["DOWN", "DOWN", "DOWN", "DOWN"]
+    return ["NOOP"]
+```
+
+
+代码要求：
+- 只输出 Python 代码，不要 Markdown，不要解释。
+- plan() 每次返回 1 到 {plan_chunk_steps} 个动作，脚本会按顺序在真实环境执行。
+- plan() 必须只返回 allowed_actions 中的动作。
+- is_done() 必须根据真实 state/history 判断当前 subgoal 是否完成，不要只看执行步数。
+- 如果当前位于中央梯子且还没到下层平台，优先连续 DOWN。
+- 如果当前已在传送带/下层平台，需要向右推进时优先 RIGHT。
+- FIRE 是跳跃，LEFTFIRE/RIGHTFIRE 分别是左跳/右跳；UP/DOWN 是在梯子/绳子上爬，不是跳跃。
+- 不要 import 外部第三方库；可以使用 Python 标准库。
+
+
+
+
+

@@ -1,0 +1,178 @@
+[game_setting]
+Steer a skier (Player) left/right down a slope; pass through gates (a Flag pair = 1 gate) and avoid trees/moguls (Tree, Mogul). The env counts **obstacles passed by the player** (Flag + Tree + Mogul that scrolled up past the player line at y≈40 in screen coordinates), so the goal is to PASS AS MANY obstacles as possible while staying alive.
+
+Geometry: Player is camera-locked at y ≈ 40 in screen coordinates. The slope renders below the player; new obstacles appear at the bottom (y ≈ 170) and scroll **UPWARD** (y decreases by ~1 px/frame) until they leave the OCAtari list at y < 27. So "ahead of player" means large y; "behind/passed" means small y.
+
+WM code interface (required):
+- `init_state()` must return a class instance (NOT a dict) with attributes for Player, Flag, Tree, Mogul; each object exposes `.rect` (with `.x`, `.y`) and a `.type` string.
+- `step(state, action)` MUST read **all non-Player object positions** (Flag, Tree, Mogul) directly from the input `state` argument — the evaluator overwrites those positions with real OCAtari observations on every call. **Do NOT generate, spawn, scroll, or despawn** Flag/Tree/Mogul yourself; just pass their positions through to `get_elements()` unchanged.
+- For Player: apply only the action's horizontal displacement using the **piecewise hold-counter rule in `[wm_synthesis_guidance]` below** (LEFT/RIGHT lateral motion has a ramp-up — frames 1–17 of a hold barely move Player.x). Do not move Player.y — it stays at the camera-locked screen y. Clamp Player.x to [0, 160].
+- Render the slope with the same beige/white track tone (RGB ≈ (192,192,192) / (214,214,214)) and the same Flag (blue RGB(10,10,255) and red RGB(184,50,50) poles, w=5), Tree (green RGB(82,126,45)/(110,156,66)), Mogul (white RGB(214,214,214)) colors and sizes as the OCAtari observation.
+
+[objects_context]
+`static_seed` holds initial scene object coordinates (Player, Flag, Tree, Mogul). Player is the skier; each Flag pair (left + right post, ~32 px apart, same y) is one gate; Tree and Mogul are obstacles.
+
+**Scrolling geometry (very important for the planner)**:
+- Player.y is camera-locked at **y ≈ 40** in screen coordinates (top of viewport).
+- The slope ahead is rendered BELOW the player. Obstacles spawn at large y (near the bottom of the visible area, y ≈ 170) and **scroll UPWARD** (y decreases by ~1 px per frame).
+- An obstacle is "passed" when its y drops past the player line (y ≈ 40) and it leaves the OCAtari list at y < 27.
+
+[small_steady_motion_hint]
+Note: Flag, Tree, and Mogul positions change every frame as the slope scrolls. These positions are **state-injected** by the evaluator; the WM must read them from `state` and never simulate scrolling or spawning. Player.y stays ~40 in screen coordinates (camera-locked); only Player.x is meaningful to update from the action. Obstacles scroll **upward** (y decreases) as the player descends.
+
+[rule_categories]
+Induce rules in these categories (when supported by data):
+A) Player horizontal movement: LEFT/RIGHT action shifts Player.x by ~1 px while held; effect accumulates only when the action is held for consecutive frames (the orientation RAM byte changes gradually).
+B) Player vertical: Player.y stays near ~40 in screen coords (camera-locked); the slope scrolls past in `state` (do NOT update obstacles in WM).
+C) Obstacle (Flag/Tree/Mogul) movement: positions are injected; their y DECREASES each frame (~1 px/frame) as they scroll upward past the player; treat them as immutable pass-throughs in WM.
+D) Collision: hitting Tree or Mogul triggers a brief crash/slowdown (Player orientation snaps and lateral movement is locked for a few frames); passing between a Flag pair = +1 gate.
+E) Player bounds: Player.x is clamped to roughly [0, 160].
+
+[rule_examples]
+[
+  "Rule 1: Pressing LEFT held for N consecutive frames shifts Player.x leftward by ~1 px per held frame (orientation RAM also updates)",
+  "Rule 2: Pressing RIGHT held for N consecutive frames shifts Player.x rightward by ~1 px per held frame",
+  "Rule 3: NOOP keeps Player.x fixed at the current value; obstacles still scroll past via injected state",
+  "Rule 4: Alternating LEFT/RIGHT for equal durations produces near-zero net lateral motion (cancellation)",
+  "Rule 5: WM must NOT independently scroll Flag/Tree/Mogul; rely on the evaluator's injected positions",
+  "Rule 6: Collision with Tree/Mogul locks Player lateral motion for ~10–20 frames",
+  "Rule 7: Player.x is clamped to [0, 160]"
+]
+
+[static_attention]
+Pay special attention to:
+1) Player initial position (skier starting at top-center, x≈76, y≈40)
+2) Initial Flag pairs visible in the first few frames (note pair grouping — same y, ~32 px apart)
+3) Screen width bounds for Player horizontal movement (x clamped to ~[0, 160])
+4) Player.y stays ~constant at 40; obstacles scroll past from y≈170 down to y<27, moving upward
+
+[static_schema_elements]
+    "Player_init": {"x": 0, "y": 0, "w": 0, "h": 0, "rgb": [0,0,0], "context": "..."},
+    "Flag_list": [{"x": 0, "y": 0, "w": 0, "h": 0, "rgb": [0,0,0]}],
+    "Tree_list": [{"x": 0, "y": 0, "w": 0, "h": 0, "rgb": [0,0,0]}],
+    "Mogul_list": [{"x": 0, "y": 0, "w": 0, "h": 0}]
+
+[patch_objects]
+Flag, Tree, Mogul
+
+[patch_actions]
+"NOOP", "RIGHT", "LEFT"
+
+[refine_special_attention]
+   - Player horizontal movement delta per LEFT/RIGHT action (when **held** for K consecutive frames Player.x moves by roughly K px in the desired direction; single-frame taps barely move Player.x because orientation must shift first)
+   - Flag/Tree/Mogul positions MUST be read from injected state, never generated independently
+   - Player vertical position stays ~constant in screen coords (camera-locked) — do not move Player.y
+   - Player x clamping at [0, 160]
+   - Collision freeze: after Tree/Mogul collision Player lateral movement is locked for ~10–20 frames; reproduce this in `step()`
+
+[refine_object_types]
+Flag, Tree, Mogul
+
+[game_success_config]
+metric_name: gates_passed_ram
+metric_description: Official slalom progress from RAM[107] (BCD gates_remaining, starts at 20). gates_passed_ram = 20 - gates_remaining; increases when you pass a gate pair. Camera-independent — use this instead of obstacles_passed_cum when the player steers. Secondary: downhill_speed (RAM[14], ~224 when moving downhill, drops to 0 under sustained sideways steering).
+win_condition: gates_passed_ram >= 1 (any gate passed counts as success); higher is better
+metric_source: env get_state() / step info fields `gates_passed_ram`, `gates_remaining`, `downhill_speed`
+max_steps: 200
+step_budget_rationale: Skiing is a timed descent; 200 steps × K=16-frame holds ≈ 3200 ALE frames, enough to cross several gates; evaluate progress by gates_passed_ram not the always-negative ALE reward.
+
+[wm_synthesis_guidance]
+**Skiing-specific WM rules (HARD constraints — violating them breaks branch previews):**
+1. **State injection is non-negotiable.** `step(state, action)` must take Flag/Tree/Mogul (x, y) **directly from `state`** and pass them through to `get_elements()`. Do NOT add scroll deltas, do NOT spawn new obstacles, do NOT despawn them on your own.
+2. **Player.y is constant** in screen coordinates (~40). Do NOT change Player.y in `step()`.
+3. **Player.x update — calibrate to the held-action model (use this exact piecewise rule, calibrated against the real Atari Skiing ROM)**. The orientation register (RAM[15]) changes gradually under sustained LEFT/RIGHT, so the lateral velocity ramps up over time. Empirical data (holding LEFT from orientation=8 straight; same magnitudes for RIGHT mirrored):
+   - **frames 1–17**: Player.x stays unchanged (orientation slowly decreases 8 → 6)
+   - **frames 18–32**: Player.x decreases ~3 px total over 15 frames (orientation 6 → 3)
+   - **frames 33–48**: Player.x decreases another ~4 px (orientation 3 → 0)
+   - **frames 49+**: orientation locked at 0 (hard left), Player.x decreases ~1 px every ~1–2 frames
+
+   **K=16 holding rarely moves Player.x at all (0–1 px). K=32 moves ~3 px. K=48 moves ~7 px. K=80 moves ~16 px.**
+
+   Implement this by maintaining `hold_count_left` and `hold_count_right` counters on the state object; reset the *other* direction's counter (and `orientation` toward straight) when the action changes. A simple piecewise approximation that matches the data well:
+
+   ```python
+   def _apply_lateral(state, action):
+       if action == "LEFT":
+           state.hold_count_right = 0
+           state.hold_count_left += 1
+           hc = state.hold_count_left
+           dx = 0
+           if hc >= 18 and (hc - 17) % 5 == 0: dx = -1     # ~3 px over frames 18..32
+           if hc >= 33 and (hc - 32) % 4 == 0: dx = -1     # ~4 px over frames 33..48
+           if hc >= 49 and (hc - 48) % 2 == 0: dx = -1     # 1 px per 2 frames after that
+           state.player.x = max(0, state.player.x + dx)
+       elif action == "RIGHT":
+           state.hold_count_left = 0
+           state.hold_count_right += 1
+           hc = state.hold_count_right
+           dx = 0
+           if hc >= 18 and (hc - 17) % 5 == 0: dx = +1
+           if hc >= 33 and (hc - 32) % 4 == 0: dx = +1
+           if hc >= 49 and (hc - 48) % 2 == 0: dx = +1
+           state.player.x = min(160, state.player.x + dx)
+       else:  # NOOP
+           # decay both counters back toward 0 so orientation re-centres slowly
+           state.hold_count_left = max(0, state.hold_count_left - 1)
+           state.hold_count_right = max(0, state.hold_count_right - 1)
+   ```
+
+   Do NOT write `if LEFT: x -= 1` as a flat per-frame rule — that drastically overshoots the real ROM and breaks WM-vs-REAL branch comparison.
+4. **Render fidelity**: in `render_wm_png`, draw the slope background (light gray / beige), Flag pairs (blue subtype RGB (10,10,255) and red subtype RGB (184,50,50) 5-px-wide vertical poles), Tree (green triangles, e.g. RGB (82,126,45) or (110,156,66)), Mogul (small white dots, RGB (214,214,214)) consistent with the original Atari Skiing visuals. Player bbox is 10×18, color RGB (214,92,92). The planner reads these images.
+5. **Collision freeze**: when Player bbox overlaps Tree/Mogul, set a `crash_lock` counter to ~15 frames during which LEFT/RIGHT is ignored.
+6. **No reward inside WM**: do not output any reward field; planner uses env info `obstacles_passed_cum` from the real env, not WM-emitted reward.
+7. **Obstacles_passed tracking — must surface to planner**: maintain `state.obstacles_passed_cum` (and optionally `state.gates_passed_cum`, `state.flags_passed_cum`, `state.trees_passed_cum`, `state.moguls_passed_cum`) which increments when a previously visible obstacle no longer appears in the next injected `state` AND its last y was ≤ 45 (close to or above the player line at y≈40). Then in `get_elements()` ALSO populate a `metrics` dict so the planner can read it during branch lookahead:
+   ```python
+   return {
+       "player": {...}, "objects": [...],
+       "metrics": {
+           "gates_passed_ram":     int(getattr(state, "gates_passed_ram", 0)),
+           "gates_remaining":      int(getattr(state, "gates_remaining", 20)),
+           "downhill_speed":       int(getattr(state, "downhill_speed", 0)),
+           "obstacles_passed_cum": int(getattr(state, "obstacles_passed_cum", 0)),
+           "gates_passed_cum":     int(getattr(state, "gates_passed_cum", 0)),
+           "flags_passed_cum":     int(getattr(state, "flags_passed_cum", 0)),
+           "trees_passed_cum":     int(getattr(state, "trees_passed_cum", 0)),
+           "moguls_passed_cum":    int(getattr(state, "moguls_passed_cum", 0)),
+           "crash_lock":           int(getattr(state, "crash_lock", 0)),
+           "hold_count_left":      int(getattr(state, "hold_count_left", 0)),
+           "hold_count_right":     int(getattr(state, "hold_count_right", 0)),
+       },
+   }
+   ```
+   Without this `metrics` block the planner cannot compare "how many obstacles each branch will pass", which defeats the positive-reward design.
+8. **Geometry note**: Player.y ≈ 40, obstacles start at y ≈ 170 and scroll **UPWARD** (y decreasing by ~1 px/frame). An obstacle is "behind/past" the player when its y is below ~40. The slope itself does NOT scroll in WM code — state injection handles it.
+
+[planner_guidance]
+Skiing has a **lateral-velocity ramp-up** — the orientation byte must rotate before Player.x actually moves. Calibrated against the real ROM (holding LEFT from straight):
+
+| held LEFT frames | Player.x delta |
+|---|---|
+| 16 | **0 px** (orientation 8 → 6, but x unchanged) |
+| 32 | ~3 px |
+| 48 | ~7 px |
+| 80 | ~16 px |
+
+**Each planner output repeats the chosen action for K=16 ALE frames.** Because K=16 alone barely moves Player.x, you usually need **2–4 consecutive planner steps of the same direction** (i.e. 32–64 frames of holding) to actually translate across the slope.
+
+The success metric is **gates_passed_ram** (20 − gates_remaining from RAM[107]). It is monotonic, camera-independent, and ignores the (always-negative) ALE reward. To maximize it, keep **downhill_speed** (RAM[14]) high — sustained LEFT/RIGHT without forward progress drives downhill_speed toward 0 and stalls gate passes. Prefer brief steering corrections + NOOP to let the slope scroll gates through.
+
+**Scrolling reminder (do not get this wrong)**:
+- Player.y is fixed at ~40 (top of viewport).
+- Obstacles spawn at large y (~170, bottom) and scroll UPWARD (y decreases) past the player. So a Flag/Tree/Mogul with small y is closer to passing; one with y ≈ 40 is about to pass on this frame; one with y ≈ 170 is far ahead.
+- An obstacle blocks you when its y is approaching ~40 AND its x overlaps Player.x ± Player.w.
+
+Critical rules:
+1. **Hold one direction for at least 2 consecutive planner steps** (i.e. 32+ ALE frames) when you need to translate across the slope. A single planner step of LEFT (K=16 frames) almost never moves Player.x — it just rotates the orientation register. The skier only starts moving x at frame 18 of holding, accelerates at frame 33, and reaches max lateral speed at frame 49+.
+2. **Never alternate LEFT then RIGHT on adjacent planner steps** — equal-duration L/R holds cancel each other (failed runs looked like 8×LEFT then 8×RIGHT forever, net = 0).
+3. **Gate alignment**: from 【2】, identify the next Flag PAIR (two Flag objects with similar y, ~32 px apart). The gate center x = (left_post.x + right_post.x) / 2. Steer toward that center while the gate is still high y (~80–150); when Player.x is within ±10 of the gate center, switch to NOOP so you don't overshoot.
+4. **Tree / Mogul avoidance**: if a Tree/Mogul has y between ~50 and ~80 (a few planner steps from passing) and |obstacle.x − Player.x| < ~15, steer **away early** (LEFT if obstacle is on your right, RIGHT if on your left). Late dodges fail because lateral speed ≈ 1 px/frame.
+5. **NOOP is acceptable** when Player.x is roughly aligned with the upcoming gate gap and no obstacle is in the path — you don't need to do anything, the slope scrolls and counts the obstacle.
+6. Use `player_track_x` / `player_track_x_ram`, `player_orientation` / `player_orientation_ram`, **`gates_passed_ram`**, **`gates_remaining`**, and **`downhill_speed`** from 【2】 when present — choose LEFT/RIGHT only when needed for gate alignment; if downhill_speed is near 0 you are stuck sideways and gates_passed_ram will not increase.
+7. When 【3】 WM branch previews show Player.x unchanged across all candidates (a common WM failure mode for Skiing), trust the ALE / real branch tip's player_xy and scalar fields (`gates_passed_ram`, `downhill_speed`) for steering. If both branches agree on a non-fatal trajectory, keep holding the previously committed direction rather than oscillating.
+
+[planner_success_criteria]
+- Primary metric: **gates_passed_ram** (monotonic, higher is better; any value ≥ 1 = success).
+- Secondary: **downhill_speed** (RAM[14]) — keep it high; near 0 means sideways stall.
+- Tertiary: **gates_passed_cum** / obstacles_passed_cum (OCAtari tracking; unreliable when player steers).
+- Avoid Tree/Mogul collisions (they freeze Player for ~15 frames, blocking further gate passes).
+- 200 planner steps × K=16 ≈ 3200 ALE frames, enough to pass 10+ gates if you maintain forward progress.

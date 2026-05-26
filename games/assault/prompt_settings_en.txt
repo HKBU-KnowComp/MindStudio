@@ -1,0 +1,111 @@
+[game_setting]
+Move a cannon (Player) left/right and use UP to fire missiles upward to destroy enemy ships (Enemy, MotherShip) while dodging enemy fire (EnemyMissile). WM code interface (required): init_state() must return a class instance (NOT a dict) with object attributes (Player, Enemy, EnemyMissile, MotherShip, PlayerMissileVertical); each object must have .rect (with .x/.y) and .type string. step(state, action) must read ALL object positions from the input state parameter (the evaluator injects real observed positions before each call). For Player: apply left/right movement and fire logic. For Enemy, EnemyMissile, MotherShip: pass their positions through from input state to output unchanged; do NOT simulate their movement independently.
+
+[objects_context]
+`static_seed` holds initial scene object coordinates (Player, Enemy, EnemyMissile, MotherShip, PlayerMissileVertical). Player is the player-controlled cannon at the bottom; Enemy ships appear in formations; EnemyMissile is fired by enemies downward; MotherShip is a bonus target; PlayerMissileVertical is fired by the player upward.
+
+[small_steady_motion_hint]
+Note: Enemy and EnemyMissile positions are primarily determined by the injected observed state rather than deterministic simulation. Document any movement patterns you observe but prefer state-injection for accuracy.
+
+[rule_categories]
+Induce rules in these categories (when supported by data):
+A) Player movement: horizontal delta per LEFT/RIGHT action; Player is constrained to ground level
+B) Player shooting: UP creates PlayerMissileVertical above Player; missile travels upward each step
+C) Enemy/EnemyMissile observed movement: document horizontal/vertical patterns; mark as potentially non-deterministic
+D) MotherShip: intermittent bonus target; position from observed state
+E) Collision: PlayerMissile hitting Enemy destroys enemy and scores; EnemyMissile hitting Player causes damage/death
+F) Player bounds: Player cannot move beyond screen left/right edges
+G) Scoring: events that change the score
+
+[rule_examples]
+[
+  "Rule 1: Pressing LEFT moves Player approximately X pixels to the left per step",
+  "Rule 2: Pressing RIGHT moves Player approximately X pixels to the right per step",
+  "Rule 3: FIRE creates PlayerMissileVertical just above Player; it moves upward at Z px/step",
+  "Rule 4: Enemy ships move in formation patterns (horizontal sweep + downward step); use injected positions for accuracy",
+  "Rule 5: EnemyMissile travels downward at approximately Y px/step",
+  "Rule 6: When PlayerMissileVertical overlaps Enemy, the enemy is destroyed and score increases",
+  "Rule 7: When EnemyMissile hits Player, player life decreases or resets"
+]
+
+[static_attention]
+Pay special attention to:
+1) Player initial position (cannon at bottom of screen)
+2) Enemy initial formation positions
+3) Screen bounds for Player left/right movement
+4) MotherShip if visible in early frames
+
+[static_schema_elements]
+    "Player_init": {"x": 0, "y": 0, "w": 0, "h": 0, "rgb": [0,0,0], "context": "..."},
+    "Enemy_list": [{"x": 0, "y": 0, "w": 0, "h": 0, "rgb": [0,0,0]}],
+    "MotherShip_init": {"x": 0, "y": 0, "w": 0, "h": 0, "rgb": [0,0,0], "context": "..."}
+
+[patch_objects]
+Enemy, EnemyMissile, MotherShip, PlayerMissileVertical, etc.
+
+[patch_actions]
+"LEFT", "RIGHT", "UP"
+
+[refine_special_attention]
+   - Player horizontal movement delta (LEFT/RIGHT speed)
+   - Enemy and EnemyMissile positions must be read from injected state, not simulated independently
+   - PlayerMissileVertical creation on FIRE and upward movement
+   - Collision detection: missile vs enemy, enemy missile vs player
+   - Player boundary clamping at screen edges
+
+[refine_object_types]
+Enemy, EnemyMissile, MotherShip, PlayerMissileVertical
+
+[game_success_config]
+metric_name: enemies_destroyed
+metric_description: Total number of Enemy ships destroyed in the episode (higher is better; max ~3 on screen at once, waves respawn)
+win_condition: destroy all 3 enemies currently visible on screen at the same time
+metric_source: count reward > 0 events OR track Enemy object count drops
+max_steps: 300
+step_budget_rationale: Assault is a fast-paced shooter; 300 steps allows clearing 2–3 waves of enemies
+
+[wm_synthesis_guidance]
+**Assault-specific WM rules (HARD constraints):**
+1. **State injection for non-Player objects**: Enemy, EnemyMissile, MotherShip positions are RAM-driven and unpredictable; read them directly from input `state` and pass through. Do NOT simulate enemy formation movement or enemy fire spawning yourself.
+2. **Player movement**: `LEFT` decreases Player.x by ~2 px per held frame; `RIGHT` increases by ~2 px; clamp x to [16, 144] (cannon stays on the ground bar). Player.y is constant (~165). NOOP keeps Player.x fixed.
+3. **Player fire action mapping**:
+   - `UP` (NOT `FIRE`) is the primary fire button in Atari Assault — when held, the cannon emits a PlayerMissileVertical at Player.x just above the cannon (y = Player.y - 4). Missile travels upward ~4 px/frame.
+   - `RIGHTFIRE` / `LEFTFIRE` move the cannon AND fire — useful when chasing a moving enemy.
+   - `FIRE` alone is a side-cannon shot (rare); treat it as a fallback.
+4. **Missile collision**: when a PlayerMissileVertical overlaps any Enemy from input state, mark that Enemy as destroyed (do not remove enemies in WM unless your missile struck it — the real env will reflect destruction in the next injected state).
+5. **Rendering**: cannon at the bottom in its OCAtari color; enemies in upper portion; missiles thin vertical lines. Maintain the cyan ground bar from the OCAtari screenshot.
+6. **Expose progress to planner via `metrics`**: maintain `state.enemies_destroyed` (increment on PlayerMissile↔Enemy overlap) and surface it (plus `state.score`/`state.lives` if you track them) in `get_elements()` as:
+   ```python
+   "metrics": {
+       "enemies_destroyed": int(getattr(state, "enemies_destroyed", 0)),
+       "score":             int(getattr(state, "score", 0)),
+       "lives":             int(getattr(state, "lives", 0)),
+   }
+   ```
+   The planner reads these per branch to compare "which action lands a kill".
+
+[planner_guidance]
+**Action space (HARD — only three strings exist in allowed_actions_in_order):**
+- `LEFT` — move cannon left (positioning only; does not fire)
+- `RIGHT` — move cannon right (positioning only; does not fire)
+- `UP` — fire upward (primary weapon; hold when aligned)
+
+**Do NOT use or invent any other action** (`NOOP`, `FIRE`, `LEFTFIRE`, `RIGHTFIRE`, `DOWN` are unavailable).
+
+Every planner step holds your chosen action for **K≈8 frames**. Separate **aim** from **shoot**:
+1. From 【2】, list all Enemy objects. Closest in y (smallest `Enemy.y`) = highest priority.
+2. Compute cannon center `Px = Player.x + Player.w/2` and target center `Ex = Enemy.x + Enemy.w/2`.
+3. **Alignment loop**:
+   - `|Px − Ex| <= 8`: choose **`UP`** and hold until the enemy is destroyed or alignment breaks.
+   - `Px < Ex` by > 8: choose **`RIGHT`** until `|Px − Ex| <= 8`, then switch to **`UP`**.
+   - `Px > Ex` by > 8: choose **`LEFT`** until `|Px − Ex| <= 8`, then switch to **`UP`**.
+4. **Never fire while misaligned** — do not pick `UP` when `|Px − Ex| > 8`; step with `LEFT`/`RIGHT` first.
+5. **EnemyMissile dodge**: if any EnemyMissile has `|EM.x − Px| < 8` and `EM.y > Player.y - 30`, sidestep with **`LEFT` or `RIGHT`** (no `UP`) for one planner step, then re-align and resume **`UP`**.
+6. **MotherShip bonus**: when visible, align x the same way, then **`UP`**.
+
+Common failure mode (old policy): using `RIGHTFIRE`/`LEFTFIRE`/`FIRE` combos — those actions are disabled. Use **`LEFT`/`RIGHT` to aim, `UP` to shoot**.
+
+[planner_success_criteria]
+- Primary metric: **enemies_destroyed** (reward spikes when Enemy count drops).
+- Success: destroy 3 Enemy ships on screen (game considers this a wave win).
+- Within 300 planner steps, prioritize sustained firing while tracking the closest enemy in x.

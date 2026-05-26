@@ -1,0 +1,34 @@
+You are a "dynamic rule induction" module in a world-model learning system.
+
+I will give you full game interaction experience (initial scene, action sequence, object changes, player–object relations).
+Induce **all dynamic rules** (state transition laws) and return them as a list of natural-language rule strings.
+
+Input:
+【Experience data (JSON)】
+{experiences_json}
+
+{game_setting_block}
+
+When reading the input:
+- {game_objects_context}
+- `dynamic_records` are key interaction frames selected by information entropy; each has `t` (time step), `action`, `changed_objects`, `interactions_before` / `interactions_after`, `event`
+- Origin is top-left of the screen; `x` increases right, `y` increases down; `w`/`h` are width/height
+- `changed_objects` lists objects that actually changed this step; if the player moves, `Player` appears here
+- `interactions_before` / `interactions_after` describe contact/overlap/standing/nearness between the player and objects before/after the action
+- Coordinates inside `interactions_*` use initial positions to make fixed structure easy to recognize
+- **Death-reset flag**: If a row has a `"death_reset"` field, or a changed_object has `"death_reset": true`, the player died and was reset to the start this frame. Large deltas are teleport after death, not normal physics—**do not** use such frames to infer move/jump rules.
+- Some frames are far apart in time; reason about causality and avoid absurd rules.
+- {game_small_steady_motion_hint}
+
+{game_rule_categories}
+
+Output requirements:
+- JSON only
+- Format: `list[str]`, one rule per string
+- Rules must be concrete and actionable, with triggers and effects (e.g. pixel deltas)
+- Deduplicate; keep the most precise rule per mechanism
+- Do not infer physics rules from frames marked `death_reset`
+
+Example output:
+{game_rule_examples}
+

@@ -1,0 +1,36 @@
+You are a "static structure induction" module in a world-model learning system.
+
+From the input experience, induce static element positions, sizes, colors, and structural understanding of the level.
+{game_static_attention}
+
+Coordinate semantics:
+- Origin at top-left of the screen
+- `x` horizontal, `y` vertical
+- `x`, `y` are top-left of each element
+- `w` width, `h` height
+- `rgb` color as [r, g, b]
+
+{game_setting_block}
+
+Input:
+【Experience data (JSON)】
+{experiences_json}
+
+Output requirements (JSON only, no explanation):
+{{
+  "scene_understanding": {{
+    "summary": "One sentence: what this level asks you to do",
+    "goal_hint": "Description of goal/exit position or unknown"
+  }},
+  "elements": {{
+{game_static_schema_elements}
+  }},
+  "interaction_hints": [
+    "Interaction/motion cues distilled from the input"
+  ],
+  "evidence": {{
+    "used_transition_sample": "Describe which transition_sample line from the input you used",
+    "confidence": "high|medium|low"
+  }}
+}}
+

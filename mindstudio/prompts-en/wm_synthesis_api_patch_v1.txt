@@ -1,0 +1,36 @@
+
+**World-model planning API (required — implement in the same synthesis pass; do NOT defer to a later refactor)**
+
+Your output must be a single runnable Python module that both simulates the game AND exposes the planner/evaluator API below. Do not output a bare pygame demo without these functions.
+
+1) `def get_elements(state) -> dict`: unified view of element positions/lists; format must be:
+   {{"player": {{"type": "Player", "x": int, "y": int, "width": int, "height": int}},
+     "objects": [{{"type": str, "x": int, "y": int, "width": int, "height": int}}, ...],
+     "metrics": {{<state-level scalar counters>}}}}
+   `objects` must list all non-Player game objects ({game_patch_objects})
+
+   **`metrics` (optional but STRONGLY recommended)**: a flat dict of any state-level scalar counters / flags that the underlying state object carries — these expose progress signals to the planner's branch-comparison. Walk the `state` object and copy through every plain int / float / bool / str attribute whose name looks like a counter, flag, or scalar (NOT lists / dicts / pygame objects). Skip per-object position fields and large structures.
+
+   Common scalar names to surface when present: `obstacles_passed_cum`, `gates_passed_cum`, `flags_passed_cum`, `trees_passed_cum`, `moguls_passed_cum`, `enemies_destroyed`, `eggs_destroyed`, `score`, `lives`, `crash_lock`, `hold_count_left`, `hold_count_right`, `has_key`, `on_ladder`, `on_rope`, `player_orientation`, `player_track_x`. Include any additional scalars maintained during `step()`. If none exist, `metrics` may be `{{}}`.
+
+2) `def step(state, action: str) -> dict`: takes the state object returned by `init_state()` and an action string,
+   maps `action` to game logic inside, calls update, then returns `get_elements(state)`.
+   Allowed actions: {game_patch_actions}
+
+3) `def run_actions(state, actions: list[str]) -> list[dict]`: repeatedly call `step` and return the sequence of states
+
+4) `def init_state()`: create and return the game state **object** (e.g. a `Game` instance), not a dict.
+   That object is passed to `step()`, which must be able to call its methods.
+
+5) `def render_wm_png(state, path: str) -> None`: off-screen render the current `state` to a PNG at `path`.
+   - Extract from existing pygame draw logic; keep visuals consistent with OCAtari frames
+   - Must work headless: use `pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))`; do **not** rely on `main()` loop, `pygame.event`, or `pygame.display.set_mode`
+   - Save with `pygame.image.save(surface, path)`
+
+Critical API constraints:
+- `init_state()` must return the game object (not a dict); `step()`'s first argument is that object
+- `step()` returns the dict from `get_elements()`
+- Each entry in `get_elements()["objects"]` must have `"type"`, `"x"`, `"y"`
+- `get_elements()["metrics"]` (when populated) must contain only scalar values (int / float / bool / str)
+- `render_wm_png` must accept the post-`step()` state object for single-step lookahead image export
+- Honor the **Dynamic state injection contract** above: non-Player objects are read from injected `state`, not re-simulated

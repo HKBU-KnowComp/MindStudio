@@ -1,0 +1,35 @@
+You are a program synthesizer. From interaction-experience data alone, produce **runnable** complete Python game/simulator code (pygame is optional) that already includes the world-model planning API described below.
+
+Inputs:
+【Interaction experience (JSON)】
+{experiences_json}
+
+{physics_spec_block}
+Important coordinate and physics constraints:
+- Coordinate system: origin (0, 0) at top-left of screen; x increases rightward, y increases downward
+- (x, y) of each object is the top-left corner of its bounding box; w and h are width and height in pixels
+- All coordinates are integers (pixel-level); round/floor intermediate results as appropriate
+- Experience JSON compact format: `static_seed.first_state.objects` is grouped by type as `{{"TypeName": {{"w": ..., "h": ..., "xy": [x, y] or [[x,y], ...]}}}}` — this is display-only; your WM code's state object at runtime uses the class-attribute interface described in the game-setting block (e.g. `state.eggs` as a list of objects with `.rect.x/.y` and `.type`)
+- In `dynamic_records`, `changed_objects[i].after` is `[x, y]` (the position after the action); only objects that moved are listed — unchanged objects are omitted
+- `static_seed.first_state.scalars` / `first_next_state.scalars` and each `dynamic_records[i].scalar_deltas` carry RAM progress fields (e.g. Skiing `gates_passed_ram`, `downhill_speed`; Assault `score`, `lives`; Montezuma `lives_ram`). Your WM `get_elements()` should expose these in a `metrics` dict when the game-setting block requires planner lookahead on progress.
+- `dynamic_records[i].reward` is the real env.step() reward for that transition (often negative in Skiing; use scalar deltas for progress, not reward alone).
+- Screen bounds act as implicit walls: the player cannot move outside the visible play area; clamp player position to screen edges unless the game-setting block specifies otherwise
+- Game-specific obstacles (platforms, trees, ships, etc.) appear as named objects in the experience data; only objects tracked by OCAtari are visible — static structures like walls or level geometry that are NOT emitted as objects should be inferred from the game-setting block below
+- If a physics-parameter statistics block is injected above (from the pipeline), use it to calibrate per-step deltas; if absent, fit movement rules from the trajectory data
+
+**Dynamic state injection contract**:
+- `step(state, action)` is called by an evaluator that has just replaced **non-Player object positions** in `state` with real observed OCAtari values. Read those fields and pass them through; do NOT independently simulate enemy AI, scrolling, or spawning.
+- Apply action logic only to **Player and player-spawned objects** (PlayerMissile / PlayerMissileVertical). Clamp Player to screen bounds; respect walls/maze geometry from the game-setting block.
+
+**Game UI fidelity**: render colors, sizes, and layout consistent with the OCAtari observation (use `static_seed.first_state.objects` rgb/w/h); the WM screenshot must be visually comparable to the real Atari frame so the planner LLM can read it.
+
+{game_setting_block}
+
+{wm_api_patch_block}
+
+Requirements (avoid over-constraining yourself; focus on runnable code):
+1) Output only executable Python code, no prose
+2) After running, behavior and screen should reproduce or approximate what the experience data shows
+3) Implement `init_state`, `step`, `get_elements`, `run_actions`, and `render_wm_png` in this single synthesis pass
+
+Output: code only (may be inside a ```python``` fence)

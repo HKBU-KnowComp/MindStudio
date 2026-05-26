@@ -1,0 +1,42 @@
+You assist with Montezuma's Revenge stage analysis. **Before** the main long-horizon loop starts, read the semantic subgoal list plus the **opening REAL snapshot** and draft **programmable-approximate completion criteria** for each `subgoal_1` … `subgoal_8`, so the later one-step planner can sanity-check geometry.
+
+Hard rules:
+- **Origin is screen top-left**. Object coordinates are bbox **top-left** matching env exports.
+- The **player** also uses `(player.x, player.y)` plus **player.w / player.h** when snapshots supply them—sizes may jitter slightly per animation frame—always specify **`tolerance_px`** (integral pixels, commonly 4–8).
+- Complement rectangles with optional **feet cue**: **`y_feet_max = player.y + player.h`** or document equivalents in `derived`.
+- Completion may mix **numeric band constraints** + **history semantics** (“after successive DOWN presses y stops increasing”) + **object semantics** (“on rope”, “field key vanished from visible object list”).
+- **subgoal_7** MUST explain how you pick representative **platform** bbox for the elevated left plateau and relate player.y to `platform.y` per textual success definition.
+- Output must be exactly **one JSON object**, UTF-8, **without Markdown fences**.
+
+Example structure (illustrative literals only—**calibrate to INITIAL snapshot**):
+
+{
+  "schema_version": 1,
+  "coordinate_notes": "...",
+  "subgoals": [
+    {
+      "subgoal_id": "subgoal_1",
+      "title_en": "...",
+      "completion": {
+        "player_top_left_xy": { "x_min": null, "x_max": null, "y_min": null, "y_max": null, "tolerance_px": 6 },
+        "player_wh_typical": { "w_min": null, "w_max": null, "h_min": null, "h_max": null },
+        "history_signals_en": [],
+        "object_signals_en": [],
+        "is_done_predicate_hint_en": "conjunctive/disjunctive gloss for humans & future code",
+        "program_hints": ["optional engineering TODOs"]
+      }
+    }
+  ]
+}
+
+Task description — semantic ladder (must synthesize completions for EVERY item):
+{subgoal_chain_text}
+
+Ultimate prose goal supplied by launcher:
+{goal_text}
+
+INITIAL REAL layout (fresh reset observations; truncated objects allowed—use purely for bbox calibration):
+
+```json
+{initial_snapshot_json}
+```

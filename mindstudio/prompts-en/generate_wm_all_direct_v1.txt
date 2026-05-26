@@ -1,0 +1,44 @@
+You are a program synthesizer. From "interaction experience + static positions + dynamic rules", produce **runnable** complete Python game/simulator code (pygame is optional) that already includes the world-model planning API described below.
+
+Inputs:
+【Interaction experience (JSON)】
+{experiences_json}
+
+【Static positions (JSON)】
+{static_json}
+
+【Dynamic rules (JSON)】
+{rules_json}
+
+{physics_spec_block}
+Important coordinate and physics constraints:
+- Coordinate system: origin (0, 0) at top-left of screen; x increases rightward, y increases downward
+- (x, y) of each object is the top-left corner of its bounding box; w and h are width and height in pixels
+- All coordinates are integers (pixel-level); round/floor intermediate results as appropriate
+- Experience JSON compact format: `static_seed.first_state.objects` is grouped by type as `{{"TypeName": {{"w": ..., "h": ..., "xy": [x, y] or [[x,y], ...]}}}}` — this is display-only; your WM code's state object at runtime uses the class-attribute interface described in the game-setting block (e.g. `state.eggs` as a list of objects with `.rect.x/.y` and `.type`)
+- In `dynamic_records`, `changed_objects[i].after` is `[x, y]`; only objects that moved are listed — unchanged objects are omitted
+- Screen bounds act as implicit walls: the player cannot move outside the visible play area; clamp player position to screen edges unless the game-setting block specifies otherwise
+- Game-specific obstacles (platforms, trees, ships, etc.) appear as named objects in the experience data; only objects tracked by OCAtari are visible — static structures like walls or level geometry that are NOT emitted as objects should be inferred from the game-setting block and static positions below
+- If a physics-parameter statistics block is injected above (from the pipeline), use it to calibrate per-step deltas; if absent, fit movement rules from the trajectory data and static/dynamic rules
+
+**Dynamic state injection contract (critical)**:
+- The planner / evaluator pipeline calls your `step(state, action)` after replacing **non-Player object positions** in `state` with the real observed OCAtari positions for the current frame.
+- For Enemy / EnemyMissile / Alien / Pulsar / Egg / Flag / Tree / Mogul / MotherShip and similar non-Player objects: **read their (.x, .y) from the `state` argument you receive and pass them through unchanged** to the output `get_elements()`. Do NOT generate, spawn, despawn, or scroll those objects from scratch inside `step()`.
+- For Player and player-spawned projectiles (PlayerMissile, PlayerMissileVertical): apply the action's logic deterministically (movement deltas, fire spawn, gravity if any, wall clamp).
+- This pass-through pattern is mandatory because RAM-driven scrolling, enemy AI, and spawning are non-deterministic and cannot be reconstructed from a short trace; any attempt to simulate them will diverge from the real game within a few frames and break planner branch previews.
+
+**Game UI / rule fidelity (critical)**:
+- The generated game must look and behave like the original Atari title: the same set of object types, the same relative screen layout, the same control mapping (LEFT/RIGHT/UP/DOWN/FIRE/...FIRE combos).
+- Use the OCAtari color (`rgb`) and size (`w`, `h`) from `static_seed` for each object type; do not invent new colors / shapes.
+- Background and HUD elements visible in the experience screenshots (score digits, life counter, slope tinting, maze color) should be rendered consistently in `render_wm_png` so the planner LLM can match the WM preview against the real screen.
+
+{game_setting_block}
+
+{wm_api_patch_block}
+
+Requirements (avoid over-constraining yourself; focus on runnable code):
+1) Output only executable Python code, no prose
+2) The code should fit the experience data as well as possible and respect static positions and dynamic rules
+3) Implement `init_state`, `step`, `get_elements`, `run_actions`, and `render_wm_png` in this single synthesis pass
+
+Output: code only (may be inside a ```python``` fence)

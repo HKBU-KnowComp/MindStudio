@@ -1,0 +1,179 @@
+[game_setting]
+Navigate a character through a maze, collect all Eggs, and avoid Alien/Pulsar enemies. IMPORTANT — Eggs are STATIC collectibles placed at fixed positions in the maze; they do NOT move. When the player touches an egg it disappears (collected) and the score increases. In the experience data, Egg 'moved' records are OCAtari index-reassignment artifacts caused by earlier eggs being collected — they do NOT represent actual movement. Only Egg 'disappeared' events are meaningful. WM code interface (required): init_state() must return a class instance (NOT a dict) with attributes for each object type (Player, Alien, Egg, Pulsar); each object must have a .rect (with .x/.y) and a .type string. step(state, action) must read ALL object positions from the input state parameter (the evaluator injects real observed positions into state before every call). For Player: apply directional movement based on action; check collision with Egg to collect it. For Alien and Pulsar: their positions are injected by the evaluator — pass through unchanged. For Egg: keep each egg at its current position; remove it if the player's bounding box overlaps it.
+
+[objects_context]
+`static_seed` holds initial scene object coordinates (Player, Alien, Egg, Pulsar, Life, Score). Player is the player-controlled spaceship; Alien and Pulsar are enemy entities; Egg is a projectile/hazard; Life and Score are HUD elements.
+
+[small_steady_motion_hint]
+Note: Alien and Pulsar positions are NOT predictable from pure physics. They are injected from the real observed state before each step. 
+
+[rule_categories]
+Induce rules in these categories (when supported by data):
+A) Player movement: horizontal/vertical pixel delta per action (LEFT/RIGHT/UP/DOWN and combined directional actions)
+B) Player shooting: FIRE and combined fire actions create a PlayerMissile that moves upward each step
+C) Alien/Pulsar/Egg observed patterns: note these are state-injected objects; describe observed patterns but mark them as non-deterministic
+D) Collision: what happens when Player overlaps with Alien, Egg, or Pulsar (death/reset)
+E) Maze walls: the level is a top-down maze; Player is blocked by blue wall tiles (see [maze_walls] section) and cannot move off screen
+F) Scoring: events that change the score
+
+[rule_examples]
+[
+  "Rule 1: Pressing RIGHT moves Player approximately X pixels to the right per step",
+  "Rule 2: Pressing UP moves Player approximately Y pixels upward (negative dy) per step",
+  "Rule 3: Pressing FIRE or UPFIRE creates a PlayerMissile just above the Player; missile moves upward at Z px/step",
+  "Rule 4: Alien positions vary each step in a non-deterministic pattern; use injected state positions rather than simulating movement",
+  "Rule 5: When Player overlaps with Alien or Egg, the player dies and resets to start position",
+  "Rule 6: Player movement is blocked by maze walls (see [maze_walls] grid); if next position is inside a wall cell, the player stays in place",
+  "Rule 7: Player cannot move beyond screen edges (x in [0,160], y in [0,183])"
+]
+
+[static_attention]
+Pay special attention to:
+1) Player initial position (starting location of the spaceship)
+2) Any Alien/Pulsar initial positions visible in the first few frames
+3) Screen bounds (Player is constrained to the play area)
+4) Life and Score HUD element positions (these are static display elements)
+
+[static_schema_elements]
+    "Player_init": {"x": 0, "y": 0, "w": 0, "h": 0, "rgb": [0,0,0], "context": "..."},
+    "Alien_list": [{"x": 0, "y": 0, "w": 0, "h": 0, "rgb": [0,0,0]}],
+    "Pulsar_list": [{"x": 0, "y": 0, "w": 0, "h": 0, "rgb": [0,0,0]}],
+    "Egg_list": [{"x": 0, "y": 0, "w": 0, "h": 0}]
+
+[patch_objects]
+Alien, Egg, Pulsar, PlayerMissile, etc.
+
+[patch_actions]
+"NOOP", "UP", "DOWN", "LEFT", "RIGHT", "FIRE", "LEFTFIRE", "RIGHTFIRE"
+
+[refine_special_attention]
+   - Player movement delta per action (check all 18 action directions)
+   - Alien/Pulsar positions must be read from injected state input, not simulated independently
+   - Player wall collision: use the [maze_walls] grid to block movement into wall cells
+   - Player boundary clamping (must not go off screen)
+   - Collision detection between Player and Alien/Egg/Pulsar causing death/reset
+
+[refine_object_types]
+Alien, Egg, Pulsar, PlayerMissile
+
+[maze_walls]
+The Alien level is a TOP-DOWN MAZE. Blue corridors (RGB 45,50,184) are passable; purple walls (RGB 80,0,132) are IMPASSABLE.
+Wall collision rule: if the player's next bounding box overlaps any wall rectangle, the player stays in place.
+Player bounding box: w=6, h=13 — check all four corners (px, py), (px+5, py), (px, py+12), (px+5, py+12).
+
+Exact wall rectangles (x, y, w, h) — pixel-precise, non-overlapping, covers all 7052 wall pixels:
+WALL_RECTS = [
+    (16, 5, 128, 8),
+    (16, 13, 4, 72), (140, 13, 4, 72),
+    (28, 29, 24, 2), (60, 29, 40, 2), (108, 29, 24, 2),
+    (28, 31, 4, 30), (48, 31, 4, 6), (60, 31, 4, 6), (96, 31, 4, 6), (108, 31, 4, 6), (128, 31, 4, 30),
+    (32, 35, 16, 2), (64, 35, 32, 2), (112, 35, 16, 2),
+    (76, 37, 8, 24),
+    (40, 53, 28, 2), (92, 53, 28, 2),
+    (40, 55, 4, 30), (64, 55, 4, 6), (92, 55, 4, 6), (116, 55, 4, 30),
+    (48, 59, 16, 2), (96, 59, 16, 2),
+    (48, 61, 4, 24), (108, 61, 4, 24),
+    (20, 77, 12, 2), (60, 77, 40, 2), (128, 77, 12, 2),
+    (28, 79, 4, 6), (60, 79, 4, 6), (96, 79, 4, 6), (128, 79, 4, 6),
+    (20, 83, 8, 2), (44, 83, 4, 2), (64, 83, 32, 2), (112, 83, 4, 2), (132, 83, 8, 2),
+    (16, 101, 16, 2), (40, 101, 28, 2), (76, 101, 8, 26), (92, 101, 28, 2), (128, 101, 16, 2),
+    (16, 103, 4, 81), (28, 103, 4, 6), (40, 103, 4, 6), (64, 103, 4, 6), (92, 103, 4, 6), (116, 103, 4, 6), (128, 103, 4, 6), (140, 103, 4, 81),
+    (20, 107, 8, 2), (44, 107, 20, 2), (96, 107, 20, 2), (132, 107, 8, 2),
+    (28, 125, 24, 2), (60, 125, 16, 2), (84, 125, 16, 2), (108, 125, 24, 2),
+    (28, 127, 4, 6), (48, 127, 4, 30), (60, 127, 4, 6), (96, 127, 4, 6), (108, 127, 4, 30), (128, 127, 4, 6),
+    (32, 131, 16, 2), (64, 131, 32, 2), (112, 131, 16, 2),
+    (28, 149, 12, 2), (52, 149, 12, 2), (72, 149, 16, 2), (96, 149, 12, 2), (120, 149, 12, 2),
+    (28, 151, 4, 6), (36, 151, 4, 6), (60, 151, 4, 6), (72, 151, 4, 33), (84, 151, 4, 33), (96, 151, 4, 6), (120, 151, 4, 6), (128, 151, 4, 6),
+    (32, 155, 4, 2), (52, 155, 8, 2), (76, 155, 8, 2), (100, 155, 8, 2), (124, 155, 4, 2),
+    (20, 173, 52, 3), (88, 173, 52, 11),
+    (20, 176, 44, 1), (68, 176, 4, 1),
+    (20, 177, 43, 7), (65, 177, 2, 5), (69, 177, 3, 7),
+    (63, 182, 1, 2), (68, 182, 1, 2), (64, 183, 4, 1),
+]
+
+Usage in WM step():
+  def overlaps_wall(px, py, pw=6, ph=13):
+      corners = [(px, py), (px+pw-1, py), (px, py+ph-1), (px+pw-1, py+ph-1)]
+      for cx, cy in corners:
+          for (wx, wy, ww, wh) in WALL_RECTS:
+              if wx <= cx < wx+ww and wy <= cy < wy+wh:
+                  return True
+      return False
+  # Before applying movement: if overlaps_wall(new_px, new_py): keep old position.
+
+[game_success_config]
+metric_name: eggs_destroyed_rate
+metric_description: Fraction of Egg objects destroyed (intercepted by player missile) out of all Eggs that appeared during the episode (higher is better; 1.0 = all eggs intercepted)
+win_condition: no objective termination; maximize eggs_destroyed / total_eggs_appeared
+metric_source: track Egg count drops per step (each drop = one egg destroyed)
+max_steps: 300
+step_budget_rationale: Alien is a wave-based survival game; 300 steps covers several waves of Eggs and Pulsars
+
+[wm_synthesis_guidance]
+**Alien-specific WM rules (HARD constraints):**
+0. **Continuous / inertial movement (CRITICAL — matches ALE hold semantics)**:
+   - Alien uses **momentum-style movement**: when the player presses a direction (`LEFT`, `RIGHT`, `UP`, `DOWN`, or a diagonal), the ship **keeps sliding in that direction on subsequent frames** until blocked by a wall or overridden by a new direction.
+   - Store on `GameState`: `move_vx`, `move_vy` (integers, default 0). On each `step(state, action)`:
+     * If `action` contains a primary direction, **set** `(move_vx, move_vy)` to that unit vector (e.g. `LEFT` → `(-1,0)`; `UPLEFT` → `(-1,-1)`).
+     * If `action` is `NOOP`, `FIRE`, or `*FIRE` without a new direction, **keep** the previous `(move_vx, move_vy)` and still apply it this frame (inertial slide).
+     * Apply `(move_vx, move_vy)` to Player position **every frame** (not only on the frame the key was first pressed).
+   - **Per-frame displacement is NOT always 1 px** when velocity is non-zero. From held-direction data: about **25%** of frames move **0 px** (wall stall / frame cadence), **45%** move **1 px**, **30%** move **2 px** along the active axis. Implement with a small `move_phase` counter on state: e.g. alternate `{0,1,2}` px bursts or `step_index % 3` rule so K=8 hold previews match REAL total travel (~8–16 px when corridor is open, **0 px** when flush against a wall).
+   - **Wall block**: if the next bbox would overlap `WALL_RECTS`, **do not move** this frame and **zero** `(move_vx, move_vy)` (player stuck until a new direction clears).
+1. **Top-down maze coordinate semantics — y INCREASES downward**:
+   - `UP` action: Player.y DECREASES (moves visually up on screen).
+   - `DOWN` action: Player.y INCREASES (moves visually down on screen).
+   - `LEFT` / `RIGHT`: Player.x decreases / increases along active velocity.
+   - Diagonals (UPRIGHT, UPLEFT, ...) combine both velocity components.
+2. **Wall blocking**: BEFORE applying movement, compute `(new_x, new_y)`. If `overlaps_wall(new_x, new_y)` is True (using the WALL_RECTS list in [maze_walls]), DO NOT update Player position; leave it unchanged for this frame.
+3. **State injection is mandatory for Alien / Pulsar / Egg**: read their (x, y) from input `state` and pass through to `get_elements()`. Only Player and PlayerMissile are simulated. **Egg removal rule**: after applying Player movement, if Player bbox overlaps any Egg in `state.eggs`, remove that Egg (collect) and emit a +1 score event; do not move Eggs otherwise.
+4. **PlayerMissile (player shot)** spawns above Player on FIRE / UPFIRE / RIGHTFIRE / LEFTFIRE and moves upward ~2 px/frame; on FIRE-direction combos, the projectile direction follows the named direction (UP=upward, RIGHT=rightward, etc.). Remove the missile when it leaves the screen or hits a wall/Egg/Alien.
+5. **Wall color fidelity**: in `render_wm_png`, fill background black, draw maze walls in purple (RGB 80,0,132) using the WALL_RECTS, corridors light blue (RGB 45,50,184), Player in its OCAtari color, Eggs in their OCAtari color. The planner reads these PNGs.
+6. **Do NOT advance Alien / Pulsar AI** — those bots are RAM-driven and unpredictable; if you simulate them the WM will diverge from REAL within 2–3 frames.
+7. **Expose progress to planner via `metrics`**: maintain `state.eggs_destroyed` (increment when Player collects or shoots an egg) and surface in `get_elements()`:
+   ```python
+   "metrics": {
+       "eggs_destroyed":      int(getattr(state, "eggs_destroyed", 0)),
+       "eggs_remaining":      len(getattr(state, "eggs", []) or []),
+       "score":               int(getattr(state, "score", 0)),
+       "lives":               int(getattr(state, "lives", 0)),
+   }
+   ```
+   The planner reads `eggs_destroyed` per branch to compare which action collects/shoots an egg.
+
+[planner_guidance]
+**Action space (HARD — only these strings exist in allowed_actions_in_order):**
+- `NOOP`, `UP`, `DOWN`, `LEFT`, `RIGHT`, `FIRE`, `LEFTFIRE`, `RIGHTFIRE`
+- Do NOT use or invent diagonals (`UPRIGHT`, …) or other `*FIRE` combos.
+
+Alien is a **TOP-DOWN MAZE** game. Coordinate convention (Atari standard):
+- **Origin (0, 0)** = top-left of screen; **x increases rightward**, **y INCREASES downward**.
+- `UP` action ⇒ Player.y **decreases** (move toward top of screen).
+- `DOWN` action ⇒ Player.y **increases** (move toward bottom of screen).
+- `LEFT` / `RIGHT` ⇒ Player.x decreases / increases.
+
+Player bbox: w=6, h=13. The maze is **fixed** and exact wall rectangles are given in 【2】 / planner game-plan block as `WALL_RECTS`. Movement INTO a wall cell is blocked — Player stays put if the next bbox would overlap any WALL_RECTS rectangle.
+
+Eggs are **static collectibles at fixed maze positions**. Touching an Egg (Player bbox overlap) collects it and increases score. Shooting Eggs with PlayerMissile (via *FIRE actions) also counts.
+
+Every planner step holds your action for **K≈8 frames** (with frameskip 3 ≈ 24 ALE frames). Pick actions that stay valid the whole hold.
+
+Primary loop (every step):
+1. From 【2】, locate Player at (Player.x, Player.y) and list visible **Egg** positions.
+2. Pick the **nearest reachable** Egg — "reachable" means there is a path through corridor cells (consult the WALL_RECTS in your game-plan block to filter out blocked directions).
+3. Choose the **single axis** that decreases the Manhattan distance to that Egg WITHOUT walking into a wall:
+   - Egg.y < Player.y and corridor north is open ⇒ **UP**.
+   - Egg.y > Player.y and corridor south is open ⇒ **DOWN**.
+   - Egg.x < Player.x ⇒ **LEFT**; Egg.x > Player.x ⇒ **RIGHT**.
+4. **Hold the same direction** for several consecutive planner steps when corridor stays open — avoid switching every step (that wastes K-frame holds).
+5. When Player bbox is **adjacent to** an Egg (centers within ~10 px), simply moving toward it collects it; you do not need to fire.
+6. When shooting is needed, use **`FIRE`** while aligned, or **`LEFTFIRE` / `RIGHTFIRE`** to move and fire.
+7. **Avoid Alien / Pulsar bboxes** — if your projected K-frame path crosses an Alien.bbox, change axis or insert one NOOP step; brief retreat away from the Alien.
+8. **Wall test before any UP/DOWN**: if the player is currently flush against a horizontal wall at y±1, pressing UP/DOWN does nothing (Player stays). Try LEFT/RIGHT first to find an opening.
+9. **Never spam DOWN repeatedly** when Egg.y < Player.y — DOWN moves AWAY from such an Egg. Failed runs blindly held DOWN and lost the entire 300-step budget.
+
+When 【3】 WM branch shows Egg vanishing or Player.x/y progressing toward the next Egg, prefer that action. If WM ignores walls but ALE branch enforces them, **trust ALE for movement**.
+
+[planner_success_criteria]
+- Primary metric: **eggs_destroyed_rate** = eggs_destroyed / initial_egg_count.
+- Each Egg collected (or shot) adds +1 to eggs_destroyed.
+- Maximize Egg clears within 300 steps; survival alone scores nothing — must actively traverse corridors to Eggs.

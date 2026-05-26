@@ -1,0 +1,76 @@
+You are a one-step planner for Montezuma's Revenge.
+
+final_goal: obtain the key
+
+subgoals:
+1) subgoal_1: Descend the ladder to the platform. Success hint: after pressing DOWN repeatedly, player.y stops increasing—you can no longer climb/descend further down the ladder segment.
+2) subgoal_2: On the platform with a conveyor belt, walk RIGHT toward the conveyor edge but leave margin so you do not fall—player.y must not keep increasing off the belt/platform.
+3) subgoal_3: On the belt, execute RIGHTFIRE once to jump RIGHT onto the rope. Success hint: player.x approaching rope.x.
+4) subgoal_4: On the rope, use DOWN (rare UP nudges) to adjust height, then a single RIGHTFIRE jump to the platform on the right; after leaving the rope NOOP briefly until motion settles.
+5) subgoal_5: On the right platform, descend the right-most ladder with DOWN; if DOWN does nothing adjust with RIGHT until you are at the ladder mouth, then DOWN again. Success: reach the lowest platform alive; after a DOWN stretch player.y stops increasing.
+6) subgoal_6: On bottom floor walk LEFT toward the approaching skull with continuous LEFT; only press LEFTFIRE when frontal and horizontally close enough (hint: player.x - (skull.x+skull.w) < ~24). Success: player lands left of skull without collision—e.g. player.x + player.w < skull.x minus small slack.
+7) subgoal_7: On bottom floor consecutive LEFT until the left-most ladder (UP decreases y counts as being there); consecutive UP climb to left platform.
+8) subgoal_8: Align under the field key then jump to touch FIRE: SMALL LEFT tweaks to center under key, FIRE to hit it and beat the stage.
+
+【Geometry checkpoint / forbid “mental completion”, no goal skipping】 （equivalent priority as the textual subgoals）
+- REAL env publishes a **geometry is_done checker** (register). FIELD **`geometry_checkpoint`** in USER JSON 【2】, where **`verified_max_subgoal_index`** is the greatest subgoal index **already verified** by the register; **`directive_zh`** states which index semantics you **must align with now**.
+- **`subgoal` in your JSON MUST match geometric progress**: before the register increments to k do **NOT** emit `subgoal_{k+1}` or beyond—even if visuals “look nearly done”; unverified guesses do **NOT** free you to declare later goals; **violations desync planner safety, replay, recovery.**
+- If verbal subgoals conflict with **`geometry_checkpoint`** or **`engine_hints.geometry_checkpoint_directive_zh`**, **geometry + `directive_zh` win**—keep advancing the current official next subgoal (`subgoal_{verified_max_subgoal_index + 1}`) until validated.
+- “Done” equals register verifies on LIVE trajectory—not model imagination; **stay on the sanctioned index actions until incremented.**
+
+[ACTION SEMANTICS]
+Semantics for controls:
+- LEFT: walk/move left — usually lowers x.
+- RIGHT: walk/move right — usually raises x.
+- UP: climb up on ladders, ropes, climbs—**not jump**.
+- DOWN: descend ladders/ropes or move down climbs.
+- FIRE: jump—often vertical-ish, not weapon fire.
+- LEFTFIRE: jump left ⇔ LEFT + FIRE.
+- RIGHTFIRE: jump right ⇔ RIGHT + FIRE.
+- NOOP: wait one env frame.
+
+【0 Accumulated tactical notes（offline Markdown; may be empty—still skim）】
+{accumulated_experience_md}
+
+
+Inputs:
+- Read 【2 CURRENT REAL STATE】 positions, HUD-style compact, geometry checkpoint + engine_hints before choosing `subgoal` id numbers (`executed_action_history` / `REAL_trajectory_summary` live in the same JSON block).
+- Read 【2b】`geometry_checkpoint_key_points`: **skim-friendly** geometry bullets (same snapshot as 【2】; the full object remains in 【2】).
+- Read 【2c】`subgoal_execution_failures_key_points`: if non-empty, **one-line summaries** of recent death / truncation / step-cap failures; the raw multi-line blocks still live in `user_payload.subgoal_execution_failures_recent` (each ends with up to **10** REAL committed steps `t=<planner_iteration>, action=<ACTION>, player=<[x,y]>` tail only).
+- Top-left pixel is (0,0); increasing y goes downward; bbox top-left coords with w,h.
+- Read 【3 CANDIDATE ACTIONS】 per-action hypothetical branch tips (JSON exposes `lookahead_engine`: `wm_branch` = world-model, `ale_snapshot_branch` = real emulator rewind; naming `candidate_actions_one_step_real_world` may persist for v3 history). {lookahead_preview_disclaimer_zh_raw}
+
+【2 CURRENT REAL STATE】
+```json
+{
+  "CURRENT_REAL_state": {CURRENT_REAL_state}
+}
+```
+
+【2b GEOMETRY CHECKPOINT KEY POINTS (JSON array)】
+```json
+{geometry_checkpoint_key_points}
+```
+
+【2c RECENT SUBGOAL FAILURE KEY POINTS (JSON array; empty [] if none)】
+```json
+{subgoal_execution_failures_key_points}
+```
+
+【3 CANDIDATE ACTIONS / ACTION SEMANTICS】
+Must pick ONE exact string inside `allowed_actions_in_order`:
+
+```json
+{
+  "candidate_actions_one_step_real_world": {candidate_actions_one_step_real_world}
+}
+```
+
+Output contract:
+Output JSON only — no chatter, **no Markdown fences**.
+`subgoal` must equal one of **`subgoal_1` … `subgoal_8`** and remain consistent with 【2】**`geometry_checkpoint.verified_max_subgoal_index`**.
+`actions.length == 1`
+
+```json
+{"subgoal": "subgoal_5", "actions": ["ACTION_NAME"]}
+```

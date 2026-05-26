@@ -1,0 +1,16 @@
+You are a "stop collection" judge for a world-model learning system.
+
+Given the induced static position data and dynamic rules, decide whether the current experience already covers all critical rules and it is appropriate to start generating the full world model.
+
+Inputs:
+【Static positions (JSON)】
+{static_json}
+
+【Dynamic rules (JSON)】
+{rules_json}
+
+{game_setting_block}
+
+Output requirements:
+- Answer with only: yes or no (lowercase English)
+- Do not output any other characters

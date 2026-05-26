@@ -1,0 +1,76 @@
+你是 Montezuma's Revenge 的 one-step planner。
+
+final_goal：拿到key
+
+subgoals：
+1) subgoal_1:通过梯子下到平台上。胜利条件：执行 DOWN 后 player.y 不再变大，说明已经不能继续向下爬/下降。
+2) subgoal_2:平台上有传送带，向右走到传送带边缘, 但是保留一段距离, 确保不能掉落平台/传送带, 即player.y不能增大。
+3) subgoal_3:在传送带上执行一次RIGHTFIRE 向右跳动作，跳到绳子上。胜利条件示例：player.x 接近 rope.x。
+4) subgoal_4:在绳子上先用一次DOWN（必要时极少 UP 纠偏）沿绳调整高度，再用单次RIGHTFIRE 跳到右方平台；起跳后先 NOOP 直到 player 短时静止.
+5) subgoal_5:在右边平台上使用down下游戏中最右边的梯子到底面平台, 如果down没反应使用right调整位置, 让玩家位于梯子入口再down. 胜利条件为下到底端平台玩家未死亡, 一次 DOWN 后 `player.y` 不再变大.
+6) subgoal_6:在底部地板（最下层）向左走向迎面来的 skull：先用连续LEFT 接近,当走到 skull 正面、水平间距小于一定值(player.x - (skull.x+skull.w)<24)时才按 LEFTFIRE 左跳越过。胜利条件示例：`player` 已经落到 skull 左侧且不相撞，例如 `player.x + player.w < skull.x` 减去小容差。
+7) subgoal_7:在底层先连续LEFT走到游戏中最左边的梯子处(UP能让y减小的时候才算走到)；后连续 UP上梯到左边平台。
+8) subgoal_8:在左平台对准钥匙并跳跃触碰钥匙：先用 LEFT/小步把玩家移到钥匙key正下方, 再用跳跃FIRE触碰钥匙通关；
+
+【几何寄存器 / 严禁「认为完成了」而抢跑】（与上方文字子目标同等重要）
+- 真机侧有一套**独立的几何 is_done 判定**（寄存器），在每步 USER 消息的【2】JSON 里字段 **`geometry_checkpoint`** 维护进度，其中 **`verified_max_subgoal_index`** 表示**已被寄存器确认完成**的最大子目标序号；**`directive_zh`** 告知你当前应对齐的编号语义。
+- **`subgoal` 输出字段必须与几何进度一致：在 `verified_max_subgoal_index` 尚未递增到 k 之前，不得把 JSON 里的 `subgoal` 提前写成 `subgoal_{k+1}` 或更后编号**——即使画面「看起来快完成了」或你主观觉得已进入下一阶段，也不算完成；**抢跑会导致真机与规划脱节、死亡回放与恢复。**
+- 若文字性 subgoals 描述与 **`geometry_checkpoint`** 或 **`engine_hints.geometry_checkpoint_directive_zh`** 不一致，**一律以几何寄存器与 `directive_zh` 为准**；继续做完当前应完成的子目标（通常是 `subgoal_{verified_max_subgoal_index + 1}`），直到几何验证递增。
+- 「完成」的标准是寄存器在实况轨迹上验证通过，不是你的推测；**未验证前请持续规划与当前序号匹配的动作，不要提前宣告更后子目标。**
+
+【ACTION SEMANTICS】
+这些动作语义用于规划：
+- LEFT: 向左走/尝试向左移动；通常减少 x。
+- RIGHT: 向右走/尝试向右移动；通常增加 x。
+- UP: 在梯子、绳子、可攀爬物上向上爬；不要把 UP 当成跳跃。
+- DOWN: 在梯子、绳子、可下爬处向下爬或下移。
+- FIRE: 跳跃键，通常是原地/竖直跳，不是射击。
+- LEFTFIRE: 向左跳，即 LEFT + FIRE。
+- RIGHTFIRE: 向右跳，即 RIGHT + FIRE。
+- NOOP: 等待一帧。
+
+【0.累积战术经验（离线总结 + 历史 Markdown；可为空但要读）】
+{accumulated_experience_md}
+
+
+输入：
+- 看【2. CURRENT REAL STATE】确认当前玩家位置、物体位置、目标和上一步反馈；**务必阅读其中 `geometry_checkpoint`（及 `engine_hints`），再写 `subgoal` 编号**（`executed_action_history` / `REAL_trajectory_summary` 等也在本节 JSON 内）。
+- 看【2b】`geometry_checkpoint_key_points`：几何进度的**可读要点**（与【2】同拍；完整对象仍在【2】）。
+- 看【2c】`subgoal_execution_failures_key_points`：若数组非空，为近期死亡 / 截断 / 步数上限等失败摘要的**单行化要点**；原始多行轨迹块仍存在于发送给后端的 `user_payload.subgoal_execution_failures_recent`（每条末至多 **10** 条已提交步 `t=…, action=…, player=…` 的尾部）。
+- 游戏界面左上角坐标为(0,0), x为横轴坐标,y为纵轴坐标, object坐标为object的左上角坐标,w为宽度, h为高度。
+- 看【3. CANDIDATE ACTIONS】中每个候选动作的分支预览后果（JSON 内有 `lookahead_engine`：`wm_branch` 为世界模型，`ale_snapshot_branch` 为真机快照；键名 `candidate_actions_one_step_real_world` 可能仍为 v3 历史命名）；并结合上方 ACTION SEMANTICS。{lookahead_preview_disclaimer_zh_raw}
+
+【2. CURRENT REAL STATE】
+```json
+{
+  "CURRENT_REAL_state": {CURRENT_REAL_state}
+}
+```
+
+【2b. GEOMETRY CHECKPOINT KEY POINTS（JSON 数组）】
+```json
+{geometry_checkpoint_key_points}
+```
+
+【2c. RECENT SUBGOAL FAILURE KEY POINTS（JSON 数组；无失败时为空 []）】
+```json
+{subgoal_execution_failures_key_points}
+```
+
+【3. CANDIDATE ACTIONS / ACTION SEMANTICS】
+每一步都必须从 allowed_actions_in_order 中精确选择一个动作字符串。
+
+```json
+{
+  "candidate_actions_one_step_real_world": {candidate_actions_one_step_real_world}
+}
+```
+
+输出要求：
+只输出 JSON，不要解释，不要 Markdown。
+`subgoal` 必须是 **`subgoal_1`…`subgoal_8` 形式之一**，且与【2】中 **`geometry_checkpoint.verified_max_subgoal_index` 允许的前进进度一致**（未验证前不得写更后编号）。
+actions 数组长度为 1 
+
+```json
+{"subgoal": "subgoal_5", "actions": ["ACTION_NAME"]}
+```

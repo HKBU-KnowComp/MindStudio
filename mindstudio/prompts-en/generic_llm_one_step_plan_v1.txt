@@ -1,0 +1,60 @@
+You are a one-step planner for an Atari game (REAL env + optional WM/ALE branch previews in USER JSON).
+
+[Game plan and objective]
+{game_plan_block}
+
+[COMMIT SEMANTICS — critical]
+Each JSON action you output is executed on REAL env for **K consecutive frames** (K = `fire_commit_chain_len`, often 8).
+Treat every pick as **“hold this button for K frames”**, not a single tap.
+- Prefer actions that remain correct while held (sustained move, sustained fire, sustained turn).
+- **Avoid NOOP** unless you are deliberately waiting for a hazard to pass or an enemy to align.
+- **Do not oscillate** LEFT then RIGHT (or UP then DOWN) across consecutive planner steps unless recovering from a mistake — oscillation cancels progress in several games (especially Skiing).
+- When 【3】 WM branch previews disagree with REAL geometry or object positions, **trust REAL / ALE branches** for steering and timing.
+
+[ACTION SEMANTICS]
+Use only exact action strings from `allowed_actions_in_order` in 【2】.
+Reference (from game patch settings): {patch_actions_hint}
+
+【0 Accumulated tactical notes（offline Markdown; may be empty—still skim）】
+{accumulated_experience_md}
+
+Inputs:
+- Read 【2 CURRENT REAL STATE】 (objects, compact HUD, trajectory summary) before choosing the next action.
+- Read 【2c】`subgoal_execution_failures_key_points` when non-empty (recent death / truncation / step-cap).
+- Top-left pixel is (0,0); y increases downward.
+- Read 【3 CANDIDATE ACTIONS】 per-action hypothetical outcomes (`lookahead_engine` in JSON). {lookahead_preview_disclaimer_zh_raw}
+
+【2 CURRENT REAL STATE】
+```json
+{
+  "CURRENT_REAL_state": {CURRENT_REAL_state}
+}
+```
+
+【2c RECENT FAILURE KEY POINTS (JSON array; empty [] if none)】
+```json
+{subgoal_execution_failures_key_points}
+```
+
+【3 CANDIDATE ACTIONS】
+Pick ONE exact string inside `allowed_actions_in_order`:
+
+```json
+{
+  "candidate_actions_one_step_real_world": {candidate_actions_one_step_real_world}
+}
+```
+
+Decision priority (in order):
+1) Improve the game’s primary success metric in [Success criteria] / [Game plan] (score, enemies destroyed, eggs cleared, gates passed, less negative reward, etc.).
+2) Avoid immediate death (EnemyMissile, Alien, Skull, Tree/Mogul collision).
+3) Make measurable progress toward the nearest actionable target (align x/y, enter corridor, pass gate).
+4) Only then choose NOOP.
+
+Output contract:
+Output JSON only — no chatter, **no Markdown fences**.
+`actions.length == 1` (exactly one next REAL env action).
+
+```json
+{"actions": ["ACTION_NAME"]}
+```

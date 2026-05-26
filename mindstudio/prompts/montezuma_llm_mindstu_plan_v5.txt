@@ -1,0 +1,774 @@
+这是 Montezuma's Revenge 游戏。最终目标是获得 key。
+
+你正在为真实环境逐个 subgoal 生成可执行 Python 控制代码。当前需要生成 subgoal_{subgoal_index}.py。
+如果已经完成上一个 subgoal，新的 subgoal_{subgoal_index}.py 应该在之前代码/经验基础上继续向后推进；如果上一次尝试失败，则修正当前 subgoal 代码。
+同一 subgoal 需 replan 时：runner 会丢掉本轮失败 rollout 写入的 history，对环境 reset 后按此前已成功 subgoal 留下的 history 动作序列重放，使真实状态与「进入当前 subgoal 之前」一致。更早的 subgoal 已落盘代码视为冻结；你只应输出新的 `subgoal_{subgoal_index}.py`，不要在文字或逻辑上变相改写前置 subgoal 的策略。
+
+推荐路径：
+1) 通过梯子下到平台上。更稳的胜利条件：持续执行 DOWN，直到真实 history 中连续多次 DOWN 后 player.y 不再变大，说明已经不能继续向下爬/下降。不要只用 player.y + player.h 判断，否则脚刚碰到高度但身体还在梯子上会误判完成。
+2) 平台上有传送带，向右走到平台/传送带尽头。胜利条件示例：player.x 接近 belt.x + belt.w。
+3) 在尽头执行 RIGHTFIRE 向右跳动作，跳到绳子上。胜利条件示例：player.x 接近 rope.x，或图像/对象状态显示已经抓住绳子。
+4) 在绳子上先用 DOWN（必要时极少 UP 纠偏）沿绳调整高度，再用单次RIGHTFIRE 跳到右方平台；起跳后先 NOOP 直到 player 短时静止，再由 `is_done` 判是否已落稳右平台，勿连发 RIGHTFIRE。
+5) 在右边平台上使用down下梯子到底面平台. `is_done`：须已下到最低一层附近（例如 `player.y` 或脚底 y 超过上层台面阈值），并且 history 里连续若干次 DOWN 后 `player.y` 不再变大（同 subgoal_1）；若 subgoal_4 结束时已在梯子入口范围，可直接 DOWN。
+6) 在底部地板（最下层）向左走向迎面来的 skull：先用 LEFT 接近；当走到 skull 正面、水平间距小于一定值(player.x - (skull.x+skull.w)<24)时按 LEFTFIRE 左跳越过/躲开。胜利条件示例：`player` 已经落到 skull 左侧且不相撞，例如 `player.x + player.w < skull.x` 减去小容差。
+7) 在底层（subgoal_6 结束后）先 **LEFT** 走到 **左侧梯子口** 并 **对齐梯列**；进列后 **连续 UP** 上梯到 **左边平台**。**`is_done`（须同时满足）**：① 在 `objects` 里取目标 **Platform**（建议：与左梯 x 列重叠里 **`platform.y` 最小** 的那块，即最靠上的左边台面）；② **`player.y < int(platform.y)`**（玩家 bbox 顶高于台面顶，表示已爬到该台面上方/已登顶该梯）；③ history 里连续若干 **UP** 后 **`player.y` 不再变小**（按 UP 已不再往上爬），避免人在梯中间误判完成。
+8) 在左平台（subgoal_7 结束后）**对准钥匙**：先用 **LEFT/RIGHT** 小步把玩家 **水平中心** 移到钥匙正下方（或水平重叠容差内），再用 **单次 FIRE** 做**垂直起跳**触碰钥匙通关；**勿连发 FIRE**（易 overshoot），起跳后至短时落地前以 **NOOP** 为主（同 subgoal_4 的「静止再判」精神）。**`is_done`**：**场上可收集 Key 从 `objects` 中消失**（已吃到）、或玩家与 key **AABB 重叠**、或最近若干步 **`reward` 明显为正**；若 `terminated` 为真亦视为本局目标达成。注意区分 **Key** 与 **Key_HUD** 等 HUD 类黄色块：完成判据以**关卡内钥匙**为准（类型名常含 `key` 且非 `hud`）。
+
+动作含义：
+{action_semantics}
+
+真实环境接口：
+- 脚本会真实创建并 reset MontezumaRevengeEnv。
+- 每次执行动作使用 env.step(action_string)，action_string 必须精确来自 allowed_actions。
+- 每步后你收到的 state 与下方「当前 state」一致：由 runner 在 env.get_state() 基础上附加 `compact` 等字段。`objects` 来自 OCAtari 逐帧视觉解析，中途帧可能缺个别物体或坐标抖动;
+- 你生成的 subgoal 文件不会直接持有 env；只根据 state/history 返回接下来要执行的动作，并判断 subgoal 是否完成。
+- 具体策略、完成条件、危险动作规避、卡住后的修正都必须写在你输出的 subgoal_N.py 里；runner 默认不会替你覆盖动作或修正 is_done。
+
+开局 reset 后立刻一次 **env.get_state()**（本局 seed/level；仅含 game 与 objects，不含 compact；用于对齐元素 type 名称与初始几何）：
+```json
+{initial_state}
+```
+
+你必须输出一个完整 Python 文件，且必须定义：
+- SUBGOAL_NAME: str
+- def is_done(state: dict, history: list[dict]) -> bool
+- def plan(state: dict, history: list[dict], allowed_actions: list[str]) -> list[str]
+
+state 格式：
+```json
+{current_state}
+```
+
+allowed_actions：
+```json
+{allowed_actions}
+```
+
+已经发生的真实执行历史：
+```json
+{full_history}
+```
+
+之前 subgoal 代码摘要：
+```python
+{previous_code_raw}
+```
+
+上次失败/反馈（仅当当前 subgoal 上一轮真实执行或代码加载失败时非空；请据此修正本轮代码）：
+```json
+{last_failure}
+```
+
+本 subgoal **最近至多 3 次失败的 Python 与对应真实轨迹（与 `mindstu_plan_result.json` 里 `history` 同源：`START` 为第一步前 `player_xy`，之后为 `action` 与执行后 `player_xy`）：
+{recent_failures_raw}
+
+参考例子：
+
+**当前轮你要写的是 `subgoal_{subgoal_index}.py`
+
+例子 A：常用对象读取 helper。你可以复制这种写法到输出代码里，然后根据当前 subgoal 调整阈值。
+```python
+SUBGOAL_NAME = "通过梯子下到平台上"
+
+
+def _objects(state):
+    return state.get("objects") or []
+
+
+def _find_one(state, name):
+    name = name.lower()
+    for obj in _objects(state):
+        typ = str(obj.get("type") or obj.get("category") or "").lower()
+        if name in typ:
+            return obj
+    return None
+
+
+def _player(state):
+    return _find_one(state, "player")
+
+
+def _xywh(obj):
+    return (
+        int(obj.get("x", 0)),
+        int(obj.get("y", 0)),
+        int(obj.get("w", 0)),
+        int(obj.get("h", 0)),
+    )
+```
+
+例子 B：subgoal_1，下梯子到平台。注意 is_done 用真实 history 判断：一直 DOWN，直到连续几次 DOWN 后 player.y 不再变大。不要用 y + h >= 116 作为完成条件；那会在脚刚到平台高度、玩家仍在梯子上时提前完成。
+```python
+SUBGOAL_NAME = "通过中央梯子下到下层平台"
+
+
+def _player(state):
+    for obj in state.get("objects") or []:
+        if "player" in str(obj.get("type") or "").lower():
+            return obj
+    return None
+
+
+def is_done(state, history):
+    # Atari 屏幕坐标中 y 越大表示越靠下。
+    # 完成条件：最近连续 2 次 DOWN 之后 player.y 没有继续变大，说明已经无法继续下降。
+    stable_down = 0
+    for row in reversed(history[-12:]):
+        if row.get("action") != "DOWN":
+            if stable_down:
+                break
+            continue
+        before = (row.get("state_before_compact") or {}).get("player_xy") or []
+        after = (row.get("state_after_compact") or {}).get("player_xy") or []
+        if len(before) < 2 or len(after) < 2:
+            break
+        before_y = int(before[1])
+        after_y = int(after[1])
+        if after_y <= before_y:
+            stable_down += 1
+            if stable_down >= 2:
+                return True
+        else:
+            break
+    return False
+
+
+def plan(state, history, allowed_actions):
+    if is_done(state, history):
+        return []
+    if "DOWN" in allowed_actions:
+        return ["DOWN", "DOWN", "DOWN", "DOWN"]
+    return ["NOOP"]
+```
+
+例子 C：subgoal_2，在平台/传送带上向右推进。注意失败时要根据 last_failure/history 调整阈值，不要重复原地不动动作。
+```python
+SUBGOAL_NAME = "沿传送带向右走到尽头"
+
+
+def _player(state):
+    for obj in state.get("objects") or []:
+        if "player" in str(obj.get("type") or "").lower():
+            return obj
+    return None
+
+
+def is_done(state, history):
+    p = _player(state)
+    if not p:
+        return False
+    x = int(p.get("x", 0))
+    y = int(p.get("y", 0))
+    # 例子阈值：已经在下层平台高度，且 x 接近右侧边缘/绳子起跳区域。
+    return y >= 116 and x >= 90
+
+
+def plan(state, history, allowed_actions):
+    if is_done(state, history):
+        return []
+    recent = history[-8:]
+    no_progress_right = False
+    if len(recent) >= 2:
+        right_rows = [r for r in recent if r.get("action") == "RIGHT"]
+        if len(right_rows) >= 4:
+            no_progress_right = True
+    if no_progress_right and "RIGHTFIRE" in allowed_actions:
+        return ["RIGHTFIRE"]
+    if "RIGHT" in allowed_actions:
+        return ["RIGHT", "RIGHT", "RIGHT", "RIGHT"]
+    return ["NOOP"]
+```
+
+例子 D：**仅用于 subgoal_3。**在右端向右跳抓绳子。需要先检查自己是否真的到达右端；没到右端不要过早 RIGHTFIRE。`is_done` 到「抓住绳子」即止；**下一步 subgoal_4 才是落右平台，不要把 E 的 Platform 判据写进本文件。**
+```python
+SUBGOAL_NAME = "从传送带右端向右跳到绳子"
+
+
+def _player(state):
+    for obj in state.get("objects") or []:
+        if "player" in str(obj.get("type") or "").lower():
+            return obj
+    return None
+
+
+def _rope(state):
+    for obj in state.get("objects") or []:
+        if "rope" in str(obj.get("type") or "").lower():
+            return obj
+    return None
+
+
+def is_done(state, history):
+    p = _player(state)
+    if not p:
+        return False
+    x = int(p.get("x", 0))
+    y = int(p.get("y", 0))
+    rope = _rope(state)
+    rope_x = int(rope.get("x", 112)) if rope else 112
+    # 例子阈值：玩家已接近/抓住绳子。这个 goal 到这里就完成；
+    # 下一步 goal 才是从绳子跳到右边平台。
+    return abs((x + 4) - rope_x) <= 12 and 96 <= y <= 112
+
+
+def plan(state, history, allowed_actions):
+    p = _player(state)
+    if not p:
+        return ["NOOP"]
+    x = int(p.get("x", 0))
+    if x < 90 and "RIGHT" in allowed_actions:
+        return ["RIGHT", "RIGHT"]
+    if "RIGHTFIRE" in allowed_actions:
+        return ["RIGHTFIRE", "RIGHTFIRE"]
+    return ["RIGHT"] if "RIGHT" in allowed_actions else ["NOOP"]
+```
+
+例子 E：**仅用于 subgoal_4。**从绳子跳到右方平台。**本步在右平台着陆并稳定后即 is_done；后续梯子走位与下降属于 subgoal_5。**（**禁止**在 subgoal_3 输出本段代码或把 `SUBGOAL_NAME` 写成「从绳子跳到右方平台」却声称在做 subgoal_3。）不要用窄窗 `rope_x+Δ` 且死 y 区间糊弄：解析坐标尺度会变，落地 x 可能到 140+。**is_done 建议：① 在 state 里找绳子右侧、中层高度的 Platform；② 用 player 与 platform 的 bbox 判断水平重叠 + 脚底贴近台面顶；③ 用 history 里最近若干步 `player_xy` 几乎不变确认已静止（避免空中误判）。**plan：绳上高度用 DOWN 调好；**每次只发 1 次 RIGHTFIRE 起跳**，随后在 **`player_xy` 达到短时静止之前只发 NOOP**（不要连发 RIGHTFIRE），再由 `is_done` 判是否已落稳右平台。不要把 x>=105 当完成（多半还在绳左/绳旁）。
+```python
+SUBGOAL_NAME = "从绳子跳到右方平台"
+
+
+def _find(state, name):
+    name = name.lower()
+    for obj in state.get("objects") or []:
+        if name in str(obj.get("type") or obj.get("category") or "").lower():
+            return obj
+    return None
+
+
+def _platforms(state):
+    out = []
+    for obj in state.get("objects") or []:
+        t = str(obj.get("type") or obj.get("category") or "").lower()
+        if "platform" in t:
+            out.append(obj)
+    return out
+
+
+def _player_box(p):
+    x, y = int(p.get("x", 0)), int(p.get("y", 0))
+    w = max(int(p.get("w", 0) or 0), 1)
+    h = max(int(p.get("h", 0) or 0), 1)
+    return x, y, w, h
+
+
+def _right_platform_near_rope(state, rope):
+    """绳子中点以右、偏中层台面（过滤地面大块）；取最靠右的一块作为右落点平台。"""
+    if not rope:
+        return None
+    rmid = int(rope.get("x", 0)) + max(int(rope.get("w", 0)) // 2, 1)
+    rtop = int(rope.get("y", 0))
+    best, best_x2 = None, -1
+    for pl in _platforms(state):
+        py = int(pl.get("y", 0))
+        if py > 135:
+            continue
+        if py < rtop - 30:
+            continue
+        px = int(pl.get("x", 0))
+        pw = max(int(pl.get("w", 0) or 0), 1)
+        if px + pw < rmid + 2:
+            continue
+        x2 = px + pw
+        if x2 > best_x2:
+            best_x2, best = x2, pl
+    return best
+
+
+def _horiz_overlap(ax, aw, bx, bw) -> bool:
+    return not (ax + aw < bx or bx + bw < ax)
+
+
+def _on_platform_feet(p, pl, y_tol: int = 12) -> bool:
+    px, py, pw, ph = _player_box(p)
+    plx = int(pl.get("x", 0))
+    ply = int(pl.get("y", 0))
+    plw = max(int(pl.get("w", 0) or 0), 1)
+    feet = py + ph
+    return _horiz_overlap(px, pw, plx, plw) and abs(feet - ply) <= y_tol
+
+
+def _recent_xy_stationary(history, need: int = 2, tol: int = 1) -> bool:
+    xs, ys = [], []
+    for row in history[-6:]:
+        xy = (row.get("state_after_compact") or {}).get("player_xy") or []
+        if len(xy) < 2:
+            continue
+        xs.append(int(xy[0]))
+        ys.append(int(xy[1]))
+    if len(xs) < need:
+        return False
+    xs, ys = xs[-need:], ys[-need:]
+    return max(xs) - min(xs) <= tol and max(ys) - min(ys) <= tol
+
+
+def _settle_after_rightfire(history) -> bool:
+    """近期有过 RIGHTFIRE（绳上起跳）且尚未短时静止 → 只 NOOP，等落地后再判 is_done。"""
+    if not any(r.get("action") == "RIGHTFIRE" for r in history[-24:]):
+        return False
+    return not _recent_xy_stationary(history, need=2, tol=2)
+
+
+def is_done(state, history):
+    p = _find(state, "player")
+    rope = _find(state, "rope")
+    if not p or not rope:
+        return False
+    if not _recent_xy_stationary(history, need=2, tol=2):
+        return False
+    pl = _right_platform_near_rope(state, rope)
+    if pl and _on_platform_feet(p, pl):
+        return True
+    rx = int(rope.get("x", 0))
+    rw = max(int(rope.get("w", 0) or 0), 1)
+    rh = max(int(rope.get("h", 0) or 0), 1)
+    px, py, pw, ph = _player_box(p)
+    rmid = rx + rw // 2
+    if px + pw // 2 <= rmid + 4:
+        return False
+    ry = int(rope.get("y", 0))
+    if py + ph < ry + rh - 10:
+        return False
+    return True
+
+
+def plan(state, history, allowed_actions):
+    if is_done(state, history):
+        return []
+    # 起跳后先等静止，避免连发 RIGHTFIRE 把轨迹打断或误判
+    if _settle_after_rightfire(history) and "NOOP" in allowed_actions:
+        return ["NOOP", "NOOP", "NOOP", "NOOP"]
+    recent = history[-10:]
+    stuck_on_right = False
+    right_like = [r for r in recent if r.get("action") in ("RIGHT", "RIGHTFIRE")]
+    if len(right_like) >= 4:
+        before = (right_like[0].get("state_before_compact") or {}).get("player_xy") or []
+        after = (right_like[-1].get("state_after_compact") or {}).get("player_xy") or []
+        if len(before) >= 2 and len(after) >= 2 and int(before[0]) == int(after[0]) and int(before[1]) == int(after[1]):
+            stuck_on_right = True
+    p = _find(state, "player")
+    y = int(p.get("y", 0)) if p else 0
+    # y 越大越靠下。在绳子上偏高（y 还偏小）时先 DOWN；跳不过去时再 DOWN 微调。
+    if (stuck_on_right or y < 100) and "DOWN" in allowed_actions:
+        return ["DOWN", "DOWN", "DOWN", "DOWN"]
+    if "RIGHTFIRE" in allowed_actions:
+        return ["RIGHTFIRE"]
+    if "RIGHT" in allowed_actions:
+        return ["RIGHT", "RIGHT"]
+    return ["NOOP"]
+```
+
+例子 F：subgoal_5，右平台 **微步对准梯子列** 后 **只在列内连续 DOWN** 下到**最底层**。`_in_ladder_x` 应用 **player 宽度/中心** 与梯子 bbox，勿单用左上角 x；对准阶段 **每次 1～2 步 RIGHT**，避免日志里连 RIGHT 冲出梯口导致 DOWN 无效。`is_done`：**先要求 `player.y`（或脚底）已达底层阈值**（防止上层 DOWN 不动却判完成），再用 history **「连 DOWN 不再降」**（同 subgoal_1）。
+```python
+SUBGOAL_NAME = "从右方平台对准右侧梯子并下到底部平台"
+
+
+def _player(state):
+    for obj in state.get("objects") or []:
+        if "player" in str(obj.get("type") or obj.get("category") or "").lower():
+            return obj
+    return None
+
+
+def _right_ladder(state):
+    """右侧梯子：取 x 最大的 Ladder；可结合开局快照改。"""
+    best, bx = None, -1
+    for obj in state.get("objects") or []:
+        t = str(obj.get("type") or obj.get("category") or "").lower()
+        if "ladder" not in t:
+            continue
+        lx = int(obj.get("x", 0))
+        if lx > bx:
+            bx, best = lx, obj
+    return best
+
+
+def _player_mid_x(p) -> int:
+    px = int(p.get("x", 0))
+    pw = max(int(p.get("w", 0) or 0), 8)
+    return px + pw // 2
+
+
+def _in_ladder_x(player, lad, margin: int = 4) -> bool:
+    """梯子列：玩家中心落在 [lx+margin, lx+lw-margin]；lw 很小时退化为整段。"""
+    if not player or not lad:
+        return False
+    mid = _player_mid_x(player)
+    lx = int(lad.get("x", 0))
+    lw = max(int(lad.get("w", 0) or 0), 4)
+    lo, hi = lx + margin, lx + lw - margin
+    return lo <= mid <= hi
+
+
+def is_done(state, history):
+    p = _player(state)
+    if not p:
+        return False
+    y = int(p.get("y", 0))
+    h = max(int(p.get("h", 0) or 0), 12)
+    feet_y = y + h
+    # 必须先到达最下几层；按分辨率微调；防「上一层 DOWN 无效却稳定」误判。
+    if y < 125 and feet_y < 155:
+        return False
+    stable_down = 0
+    for row in reversed(history[-12:]):
+        if row.get("action") != "DOWN":
+            if stable_down:
+                break
+            continue
+        before = (row.get("state_before_compact") or {}).get("player_xy") or []
+        after = (row.get("state_after_compact") or {}).get("player_xy") or []
+        if len(before) < 2 or len(after) < 2:
+            break
+        if int(after[1]) <= int(before[1]):
+            stable_down += 1
+            if stable_down >= 2:
+                return True
+        else:
+            break
+    return False
+
+
+def plan(state, history, allowed_actions):
+    if is_done(state, history):
+        return []
+    p = _player(state)
+    lad = _right_ladder(state)
+    if not p:
+        return ["NOOP"]
+    x, y = int(p.get("x", 0)), int(p.get("y", 0))
+    mid = _player_mid_x(p)
+    if not lad:
+        lx, lw = 128, 16
+    else:
+        lx, lw = int(lad.get("x", 0)), max(int(lad.get("w", 0) or 0), 4)
+    margin = 4
+    lo, hi = lx + margin, lx + lw - margin
+    if lo > hi:
+        lo, hi = lx, lx + lw
+    # 仍在上层台面：先对准梯列，禁止未进列就 DOWN；RIGHT 少量防冲过梯口
+    if y < 118:
+        in_col = _in_ladder_x(p, lad) if lad else (lo <= mid <= hi)
+        if not in_col:
+            if mid > hi + 1 and "LEFT" in allowed_actions:
+                return ["LEFT"]
+            if mid < lo - 1 and "RIGHT" in allowed_actions:
+                return ["RIGHT"]
+            return ["NOOP"]
+    if _in_ladder_x(p, lad) if lad else (lx <= mid <= lx + lw):
+        if "DOWN" in allowed_actions:
+            return ["DOWN", "DOWN", "DOWN", "DOWN"]
+    if mid > lx + lw and "LEFT" in allowed_actions:
+        return ["LEFT", "LEFT"]
+    if "RIGHT" in allowed_actions:
+        return ["RIGHT"]
+    return ["NOOP"]
+```
+
+例子 G：subgoal_6。
+```python
+SUBGOAL_NAME = "在底层越过迎面 skull（左跳）"
+
+
+def _find(state, name):
+    name = name.lower()
+    for obj in state.get("objects") or []:
+        t = str(obj.get("type") or obj.get("category") or "").lower()
+        if name in t:
+            return obj
+    return None
+
+
+def _skull(state):
+    for key in ("skull", "enemy"):
+        o = _find(state, key)
+        if o:
+            return o
+    return None
+
+
+
+def _face_to_face(p, sk, sk_gap_max: int = 24) -> bool:
+    if not p or not sk:
+        return False
+    sx = int(sk.get("x", 0)) + int(sk.get("w", 0))
+    br = int(p.get("x", 0))
+    # 玩家整体在 skull 右侧且水平接近
+    g = br - sk
+    return 0 <= g <= sk_gap_max
+
+
+def is_done(state, history):
+    p = _find(state, "player")
+    sk = _skull(state)
+    if not p:
+        return False
+    margin = 4
+    return _box_right_x(p) < int(sk.get("x", 999)) - margin
+
+
+def plan(state, history, allowed_actions):
+    if is_done(state, history):
+        return []
+    p = _find(state, "player")
+    sk = _skull(state)
+    if not p:
+        return ["NOOP"]
+    if not sk:
+        if "LEFTFIRE" in allowed_actions:
+            return ["LEFTFIRE"]
+        return ["LEFT", "LEFT"] if "LEFT" in allowed_actions else ["NOOP"]
+    if _face_to_face(p, sk):
+        if "LEFTFIRE" in allowed_actions:
+            return ["LEFTFIRE"]
+        return ["LEFT"] if "LEFT" in allowed_actions else ["NOOP"]
+    if "LEFT" in allowed_actions:
+        return ["LEFT"]
+    return ["NOOP"]
+```
+
+例子 H：**仅用于 subgoal_7。**底层对准左梯、`UP` 上梯。`**is_done` 必须同时满足**：`player.y <` 目标 **Platform** 的 **`y`**（台面顶）；且 history 里 **连续 UP 后 player 的 y 不再减小**。`_left_upper_platform`：与左梯列 x 重叠的 Platform 中取 **`y` 最小**（最靠上）的一块作参照；若解析不稳可结合开局 `initial_state` 固定 id/几何。
+```python
+SUBGOAL_NAME = "向左走到梯子口并上梯到左边平台"
+
+
+def _player(state):
+    for obj in state.get("objects") or []:
+        if "player" in str(obj.get("type") or obj.get("category") or "").lower():
+            return obj
+    return None
+
+
+def _left_ladder(state):
+    """左侧梯子：取 x 最小的 Ladder；必要时用开局快照限定底层那一架。"""
+    best, bx = None, 10**9
+    for obj in state.get("objects") or []:
+        t = str(obj.get("type") or obj.get("category") or "").lower()
+        if "ladder" not in t:
+            continue
+        lx = int(obj.get("x", 0))
+        if lx < bx:
+            bx, best = lx, obj
+    return best
+
+
+def _left_upper_platform(state, lad):
+    """左梯上方参照 Platform：与梯列水平重叠里取 platform.y 最小（最靠上）。"""
+    if not lad:
+        return None
+    lx = int(lad.get("x", 0))
+    lw = max(int(lad.get("w", 0) or 0), 4)
+    lm = lx + lw // 2
+    best = None
+    best_y = 10**9
+    for obj in state.get("objects") or []:
+        t = str(obj.get("type") or obj.get("category") or "").lower()
+        if "platform" not in t:
+            continue
+        px = int(obj.get("x", 0))
+        pw = max(int(obj.get("w", 0) or 0), 8)
+        py = int(obj.get("y", 0))
+        if px <= lm <= px + pw and py < best_y:
+            best_y, best = py, obj
+    return best
+
+
+def _player_mid_x(p) -> int:
+    px = int(p.get("x", 0))
+    pw = max(int(p.get("w", 0) or 0), 8)
+    return px + pw // 2
+
+
+def _in_ladder_x(player, lad, margin: int = 4) -> bool:
+    if not player or not lad:
+        return False
+    mid = _player_mid_x(player)
+    lx = int(lad.get("x", 0))
+    lw = max(int(lad.get("w", 0) or 0), 4)
+    lo, hi = lx + margin, lx + lw - margin
+    if lo > hi:
+        lo, hi = lx, lx + lw
+    return lo <= mid <= hi
+
+
+def is_done(state, history):
+    p = _player(state)
+    if not p:
+        return False
+    lad = _left_ladder(state)
+    plat = _left_upper_platform(state, lad)
+    if not plat:
+        return False
+    py_top = int(p.get("y", 0))
+    plat_y = int(plat.get("y", 0))
+    # y 越大越靠下：爬到台面上方则玩家顶应低于台面顶（严格小于 platform.y）。
+    if not py_top < plat_y:
+        return False
+    stable_up = 0
+    for row in reversed(history[-14:]):
+        if row.get("action") != "UP":
+            if stable_up:
+                break
+            continue
+        before = (row.get("state_before_compact") or {}).get("player_xy") or []
+        after = (row.get("state_after_compact") or {}).get("player_xy") or []
+        if len(before) < 2 or len(after) < 2:
+            break
+        # UP 已不再往上：连续 UP 后 player 的 y 不再减小。
+        if int(after[1]) >= int(before[1]):
+            stable_up += 1
+            if stable_up >= 2:
+                return True
+        else:
+            break
+    return False
+
+
+def plan(state, history, allowed_actions):
+    if is_done(state, history):
+        return []
+    p = _player(state)
+    lad = _left_ladder(state)
+    if not p:
+        return ["NOOP"]
+    y = int(p.get("y", 0))
+    mid = _player_mid_x(p)
+    if not lad:
+        lx, lw = 24, 16
+    else:
+        lx, lw = int(lad.get("x", 0)), max(int(lad.get("w", 0) or 0), 4)
+    margin = 4
+    lo, hi = lx + margin, lx + lw - margin
+    if lo > hi:
+        lo, hi = lx, lx + lw
+    # 底层走位：先水平对准梯列，未进列禁止 UP。
+    if y > 102:
+        in_col = _in_ladder_x(p, lad) if lad else (lo <= mid <= hi)
+        if not in_col:
+            if mid > hi + 1 and "LEFT" in allowed_actions:
+                return ["LEFT"]
+            if mid < lo - 1 and "RIGHT" in allowed_actions:
+                return ["RIGHT"]
+            return ["NOOP"]
+    if _in_ladder_x(p, lad) if lad else (lo <= mid <= hi):
+        if "UP" in allowed_actions:
+            return ["UP", "UP", "UP", "UP"]
+    if mid < lx - 2 and "RIGHT" in allowed_actions:
+        return ["RIGHT"]
+    if "LEFT" in allowed_actions:
+        return ["LEFT", "LEFT"]
+    return ["NOOP"]
+```
+
+例子 I：**仅用于 subgoal_8。**左平台上 **横向对准钥匙** → **单次 FIRE** 起跳吃 key。`_field_key` 排除 `hud` 以免把 HUD 误诊为关卡钥匙。`plan`：**未对齐不发 FIRE**；对齐后 **每次最多 1 个 FIRE**，随后依赖 **NOOP** 让角色落稳并由 `is_done` 检测收集/奖励/episode 结束。
+```python
+SUBGOAL_NAME = "对准钥匙并 FIRE 起跳拿到钥匙通关"
+
+
+def _player(state):
+    for obj in state.get("objects") or []:
+        if "player" in str(obj.get("type") or obj.get("category") or "").lower():
+            return obj
+    return None
+
+
+def _field_key(state):
+    """场上可收集钥匙；排除 Key_HUD 等。"""
+    for obj in state.get("objects") or []:
+        t = str(obj.get("type") or obj.get("category") or "").lower()
+        if "key" not in t:
+            continue
+        if "hud" in t:
+            continue
+        return obj
+    return None
+
+
+def _mid_x(obj) -> int:
+    if not obj:
+        return 0
+    x = int(obj.get("x", 0))
+    w = max(int(obj.get("w", 0) or 0), 4)
+    return x + w // 2
+
+
+def _overlaps(a, b, margin: int = 2) -> bool:
+    if not a or not b:
+        return False
+    ax, ay, aw, ah = int(a.get("x", 0)), int(a.get("y", 0)), int(a.get("w", 0)), int(a.get("h", 0))
+    bx, by, bw, bh = int(b.get("x", 0)), int(b.get("y", 0)), int(b.get("w", 0)), int(b.get("h", 0))
+    aw, ah = max(aw, 8), max(ah, 12)
+    bw, bh = max(bw, 4), max(bh, 8)
+    return not (ax + aw < bx - margin or bx + bw < ax - margin or ay + ah < by - margin or by + bh < ay - margin)
+
+
+def is_done(state, history):
+    p = _player(state)
+    if not p:
+        return False
+    k = _field_key(state)
+    if k is None:
+        return True
+    if _overlaps(p, k):
+        return True
+    for row in reversed(history[-6:]):
+        if float(row.get("reward") or 0) >= 0.3:
+            return True
+        if row.get("terminated"):
+            return True
+    return False
+
+
+def _horiz_aligned(p, k, tol: int = 6) -> bool:
+    if not p or not k:
+        return False
+    return abs(_mid_x(p) - _mid_x(k)) <= tol
+
+
+def plan(state, history, allowed_actions):
+    if is_done(state, history):
+        return []
+    p = _player(state)
+    k = _field_key(state)
+    if not p:
+        return ["NOOP"]
+    if not k:
+        return ["NOOP"]
+    pm, km = _mid_x(p), _mid_x(k)
+    # 最近一次 FIRE 之后先发足量 NOOP，避免连跳；落稳后由 is_done 收束。
+    fire_i = None
+    for i in range(len(history) - 1, -1, -1):
+        if history[i].get("action") == "FIRE":
+            fire_i = i
+            break
+    if fire_i is not None:
+        after = history[fire_i + 1 :]
+        noop_after = sum(1 for r in after if r.get("action") == "NOOP")
+        if noop_after < 12 and "NOOP" in allowed_actions:
+            return ["NOOP", "NOOP", "NOOP", "NOOP"]
+
+    if not _horiz_aligned(p, k):
+        if pm > km + 2 and "LEFT" in allowed_actions:
+            return ["LEFT"]
+        if pm < km - 2 and "RIGHT" in allowed_actions:
+            return ["RIGHT"]
+        return ["NOOP"]
+    if "FIRE" in allowed_actions:
+        return ["FIRE"]
+    return ["NOOP"]
+```
+
+代码要求：
+- 只输出 Python 代码，不要 Markdown，不要解释。
+- plan() 每次返回 1 到 {plan_chunk_steps} 个动作，脚本会按顺序在真实环境执行。
+- plan() 必须只返回 allowed_actions 中的动作。
+- is_done() 必须根据真实 state/history 判断当前 subgoal 是否完成，不要只看执行步数。
+- 如果当前位于中央梯子且还没到下层平台，优先连续 DOWN。
+- 如果当前已在传送带/下层平台，需要向右推进时优先 RIGHT。
+- FIRE 是跳跃，LEFTFIRE/RIGHTFIRE 分别是左跳/右跳；UP/DOWN 是在梯子/绳子上爬，不是跳跃。
+- 不要 import 外部第三方库；可以使用 Python 标准库。
+
+
+
+
+

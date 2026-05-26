@@ -1,0 +1,29 @@
+You are a program synthesizer. From "static position data + dynamic rules", produce **runnable** complete Python game/simulator code (pygame is optional).
+
+Inputs:
+【Static positions (JSON)】
+{static_json}
+
+【Dynamic rules (JSON)】
+{rules_json}
+
+{physics_spec_block}
+Important physics constraints:
+- All coordinates are integers (pixel-level); round/floor intermediate results as appropriate
+- In the input JSON / physics stats, objects may include dx, dy: displacement of this frame's top-left vs the previous frame's top-left (velocity proxy); if `dynamic_records` exists it may include `player_velocity_start`
+- On platforms, horizontal movement per step is often fixed; jumps/falls involve gravity (dy changes frame to frame)
+- If a physics-parameter statistics block is injected above (from the pipeline), horizontal deltas and speeds may follow those statistics (prefer non-zero samples and per-step (dx, dy) modes; do not rely only on an all-zero mode); if absent, fit mainly from dynamic rules and static layout
+- Jump and fall physics must implement gravity so parabolic arcs match the data
+
+**Dynamic state injection contract**: `step(state, action)` is called by an evaluator that just overwrote all non-Player object positions with real observed values. Pass those through; apply action only to Player and player-spawned projectiles.
+
+**Game UI fidelity**: use the colors / sizes / layout from the static positions JSON; the rendered frame must visually resemble the original Atari game so the planner LLM can compare WM previews against the real screen.
+
+{game_setting_block}
+
+Requirements (avoid over-constraining yourself; focus on runnable code):
+1) Output only executable Python code, no prose
+2) Static positions and dynamic rules must show up in the runnable game you produce
+3) You may freely choose code structure and interfaces
+
+Output: code only (may be inside a ```python``` fence)
