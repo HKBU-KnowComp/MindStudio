@@ -1,6 +1,11 @@
 ## MindStudio
 
-MindStudio learns and evaluates lightweight world models for Atari-style games. This repository contains the core agent code, game wrappers, data collection scripts, generated world-model runs, and paper reproduction utilities.
+MindStudio learns and evaluates lightweight world models for Atari-style games. This repository contains the core agent code, game wrappers, data collection scripts, generated world-model runs, and paper reproduction utilities. 
+
+📘 arXiv: https://arxiv.org/abs/2606.16070
+
+<img width="3858" height="2601" alt="Picture2" src="https://github.com/user-attachments/assets/abd1d781-36c7-44f3-be36-6f1f0907a3b1" />
+
 
 ## Repository Layout
 
@@ -171,6 +176,8 @@ LLM-as-WM reports from Step 8 are saved to:
 ```text
 experiments/mindstudio/llmasawm_<version>/offline_planning_nsp_reports/
 ```
+
+
 
 ## Notes
 
